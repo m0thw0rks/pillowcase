@@ -1,0 +1,181 @@
+/// Higher-level whole-image ops: resampled resize, arbitrary-angle rotate,
+/// and Bresenham lines. Colors stay u32 packed 0xRRGGBBAA; resampling runs
+/// in Q16.16 fixed point with round-half-up, matching paste()'s rounding feel.
+namespace pillowcase
+
+/// Resample filter for `resize`.
+pub enum ResizeMethod { Nearest, Bilinear }
+
+/// Floor division for negative-aware fixed point (Blood `/` truncates).
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a - q * b < 0 { q - 1 } else { q }
+}
+
+/// Quantize a float to Q16.16, rounding half away from zero.
+priv fn to_q16(v: f64) -> i64 {
+    if v >= 0.0 {
+        (v * 65536.0 + 0.5).trunc().to_i64()
+    } else {
+        (v * 65536.0 - 0.5).trunc().to_i64()
+    }
+}
+
+/// Clamp a continuous Q16 coordinate to a source pixel index (nearest).
+priv fn clamp_index(len: u32, c: i64) -> u32 {
+    let i = floor_div(c, 65536)
+    if i < 0 { 0 } else if i >= len.to_i64() { len - 1 } else { i.to_u32() }
+}
+
+/// One channel of a 4-tap blend: weights are Q16 products (sum 2^32),
+/// channels accumulate in u64, final divide rounds half up.
+priv fn chan4(c00: u32, c10: u32, c01: u32, c11: u32, shift: u32, w00: u64, w10: u64, w01: u64, w11: u64) -> u64 {
+    ((((c00 >> shift) & 255).to_u64() * w00)
+        + (((c10 >> shift) & 255).to_u64() * w10)
+        + (((c01 >> shift) & 255).to_u64() * w01)
+        + (((c11 >> shift) & 255).to_u64() * w11)
+        + 2147483648) >> 32
+}
+
+/// Bilinear blend of the four neighbors with Q16 fractional weights.
+priv fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, wx: u64, wy: u64) -> u32 {
+    let ix = 65536 - wx
+    let iy = 65536 - wy
+    let w00 = ix * iy
+    let w10 = wx * iy
+    let w01 = ix * wy
+    let w11 = wx * wy
+    let r = chan4(c00, c10, c01, c11, 24, w00, w10, w01, w11)
+    let g = chan4(c00, c10, c01, c11, 16, w00, w10, w01, w11)
+    let b = chan4(c00, c10, c01, c11, 8, w00, w10, w01, w11)
+    let a = chan4(c00, c10, c01, c11, 0, w00, w10, w01, w11)
+    ((r << 24) | (g << 16) | (b << 8) | a).to_u32()
+}
+
+/// Bilinear sample in pixel-center space (pixel i's center sits at
+/// i * 65536); clamped so the kernel always stays inside the image.
+priv fn bilinear_at(source: view image.Image, u: i64, v: i64) -> u32 {
+    let max_u = (source.w.to_i64() - 1) * 65536
+    let max_v = (source.h.to_i64() - 1) * 65536
+    let uc = if u < 0 { 0 } else if u > max_u { max_u } else { u }
+    let vc = if v < 0 { 0 } else if v > max_v { max_v } else { v }
+    let x0 = (uc / 65536).to_u32()
+    let y0 = (vc / 65536).to_u32()
+    let wx = (uc - x0.to_i64() * 65536).to_u64()
+    let wy = (vc - y0.to_i64() * 65536).to_u64()
+    let x1 = if x0 + 1 >= source.w { source.w - 1 } else { x0 + 1 }
+    let y1 = if y0 + 1 >= source.h { source.h - 1 } else { y0 + 1 }
+    blend4(pixel_of(source, x0, y0), pixel_of(source, x1, y0), pixel_of(source, x0, y1), pixel_of(source, x1, y1), wx, wy)
+}
+
+/// Nearest-neighbor sample in PIL center-mapping continuous space.
+priv fn pick_nearest(source: view image.Image, u_cont: i64, v_cont: i64) -> u32 {
+    pixel_of(source, clamp_index(source.w, u_cont), clamp_index(source.h, v_cont))
+}
+
+/// Resize to exactly (w, h) -> new image. Mapping follows Pillow: dest pixel
+/// centers project through (d + 0.5) * scale, nearest floors that, bilinear
+/// samples the 2x2 neighborhood half a pixel back. Degenerate -> empty.
+pub fn resize(source: view image.Image, w: u32, h: u32, method: ResizeMethod) -> image.Image {
+    if w == 0 || h == 0 || source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    let bilinear = match method { ResizeMethod.Bilinear => true, _ => false }
+    let dst = new_image(w, h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let sx_scale = (source.w.to_i64() * 65536 + w.to_i64() / 2) / w.to_i64()
+    let sy_scale = (source.h.to_i64() * 65536 + h.to_i64() / 2) / h.to_i64()
+    let dy: u32 = 0
+    while dy < h {
+        let v_cont = ((dy.to_i64() * 2 + 1) * sy_scale) / 2
+        let dx: u32 = 0
+        while dx < w {
+            let u_cont = ((dx.to_i64() * 2 + 1) * sx_scale) / 2
+            let c = if bilinear {
+                bilinear_at(source, u_cont - 32768, v_cont - 32768)
+            } else {
+                pick_nearest(source, u_cont, v_cont)
+            }
+            put_pixel(mut dst_px, w, dx, dy, c)
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    dst
+}
+
+/// Rotate counter-clockwise (Pillow's direction) by `degrees`, expanding the
+/// canvas to the rotated bounding box - nothing is cropped. Bilinear
+/// sampling; pixels whose sample point falls outside the source become
+/// `fill_color`. sin/cos are quantized to Q16.16, so multiples of 90 stay
+/// pixel-exact. Degenerate source -> empty image.
+pub fn rotate(source: view image.Image, degrees: i32, fill_color: u32) -> image.Image {
+    if source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    let rad = degrees.to_f64() * 3.141592653589793 / 180.0
+    let c = to_q16(std.f64.cos(rad))
+    let s = to_q16(std.f64.sin(rad))
+    // Source half-extents rel to the image center (w/2, h/2), in Q16.
+    let hw = source.w.to_i64() * 32768
+    let hh = source.h.to_i64() * 32768
+    let abs_c = if c < 0 { 0 - c } else { c }
+    let abs_s = if s < 0 { 0 - s } else { s }
+    // Forward CCW map (y axis down): fx = x c + y s ; fy = -x s + y c.
+    // Rotated half-extents per axis: |hw c| + |hh s| and |hw s| + |hh c|.
+    let nhw = (hw * abs_c + hh * abs_s) / 65536
+    let nhh = (hw * abs_s + hh * abs_c) / 65536
+    let out_w = ((nhw * 2 + 65535) / 65536).to_u32()
+    let out_h = ((nhh * 2 + 65535) / 65536).to_u32()
+    let dst = new_image(out_w, out_h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let smax_u = source.w.to_i64() * 65536
+    let smax_v = source.h.to_i64() * 65536
+    let dy: u32 = 0
+    while dy < out_h {
+        // Dest pixel center rel to the dest center, in Q16.
+        let ry = dy.to_i64() * 65536 + 32768 - nhh
+        let dx: u32 = 0
+        while dx < out_w {
+            let rx = dx.to_i64() * 65536 + 32768 - nhw
+            // Inverse map (transpose of the forward rotation, unit-ish det).
+            let su = hw + floor_div(rx * c - ry * s, 65536)
+            let sv = hh + floor_div(rx * s + ry * c, 65536)
+            let color = if su < 0 || su > smax_u || sv < 0 || sv > smax_v {
+                fill_color
+            } else {
+                bilinear_at(source, su - 32768, sv - 32768)
+            }
+            put_pixel(mut dst_px, out_w, dx, dy, color)
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    dst
+}
+
+/// Bresenham line with inclusive endpoints, clipped per-pixel to the canvas.
+/// Naive full walk: no early-out, so off-canvas endpoints are fine.
+pub fn line(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
+    if w == 0 || h == 0 { return }
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let sx = if dx < 0 { 0 - 1 } else { 1 }
+    let sy = if dy < 0 { 0 - 1 } else { 1 }
+    let adx = if dx < 0 { 0 - dx } else { dx }
+    let ady = if dy < 0 { 0 - dy } else { dy }
+    let err = adx - ady
+    let x = x0
+    let y = y0
+    let wi = w.to_i32()
+    let hi = h.to_i32()
+    let running = true
+    while running {
+        if x >= 0 && y >= 0 && x < wi && y < hi {
+            put_pixel(mut px, w, x.to_u32(), y.to_u32(), color)
+        }
+        if x == x1 && y == y1 {
+            running = false
+        } else {
+            let e2 = err * 2
+            if e2 > 0 - ady { err = err - ady; x = x + sx }
+            if e2 < adx { err = err + adx; y = y + sy }
+        }
+    }
+}

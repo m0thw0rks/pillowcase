@@ -1,0 +1,193 @@
+/// Hand-computed behavioral tests for pillowcase whole-image ops.
+/// Fixed-point fixtures were derived by replicating ops.blood's exact integer
+/// math (Q16.16, truncating/floor division, round-half-up) off-implementation.
+namespace pillowcase
+
+test "resize nearest 2x2 -> 4x4 duplicates quadrants" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let rep = resize(src, 4, 4, ResizeMethod.Nearest)
+    assert rep.w == 4 && rep.h == 4
+    assert pixel_of(rep, 0, 0) == 0xff2020ff
+    assert pixel_of(rep, 1, 0) == 0xff2020ff
+    assert pixel_of(rep, 2, 0) == 0x101010ff
+    assert pixel_of(rep, 3, 0) == 0x101010ff
+    assert pixel_of(rep, 0, 2) == 0x20ff20ff
+    assert pixel_of(rep, 3, 3) == 0x1010ffff
+}
+
+test "resize bilinear identity keeps every pixel" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let out = resize(src, 2, 2, ResizeMethod.Bilinear)
+    assert out.w == 2 && out.h == 2
+    assert pixel_of(out, 0, 0) == 0xff2020ff
+    assert pixel_of(out, 1, 0) == 0x101010ff
+    assert pixel_of(out, 0, 1) == 0x20ff20ff
+    assert pixel_of(out, 1, 1) == 0x1010ffff
+}
+
+test "resize bilinear 3x3 -> 6x6 midpoint values" {
+    // R grades along x (0, 40, 80), G along y (0, 80, 160), A opaque.
+    let src = new_image(3, 3)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 3, 0, 0, 0x000000ff)
+    put_pixel(mut spx, 3, 1, 0, 0x280000ff)
+    put_pixel(mut spx, 3, 2, 0, 0x500000ff)
+    put_pixel(mut spx, 3, 0, 1, 0x005000ff)
+    put_pixel(mut spx, 3, 1, 1, 0x285000ff)
+    put_pixel(mut spx, 3, 2, 1, 0x505000ff)
+    put_pixel(mut spx, 3, 0, 2, 0x00a000ff)
+    put_pixel(mut spx, 3, 1, 2, 0x28a000ff)
+    put_pixel(mut spx, 3, 2, 2, 0x50a000ff)
+    let out = resize(src, 6, 6, ResizeMethod.Bilinear)
+    assert out.w == 6 && out.h == 6
+    // Corners clamp to the source corners exactly.
+    assert pixel_of(out, 0, 0) == 0x000000ff
+    assert pixel_of(out, 5, 5) == 0x50a000ff
+    // Center 2x2 straddles both gradients: x blend 0.25/0.75, y blend 0.75/0.25.
+    assert pixel_of(out, 2, 2) == 0x1e3c00ff
+    assert pixel_of(out, 3, 2) == 0x323c00ff
+    assert pixel_of(out, 2, 3) == 0x1e6400ff
+    assert pixel_of(out, 3, 3) == 0x326400ff
+}
+
+test "resize degenerate size returns empty" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let out = resize(src, 0, 5, ResizeMethod.Nearest)
+    assert out.w == 0 && out.h == 0
+}
+
+test "rotate zero degrees is the identity" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let out = rotate(src, 0, 0xdeadbeef)
+    assert out.w == 2 && out.h == 2
+    assert pixel_of(out, 0, 0) == 0xff2020ff
+    assert pixel_of(out, 1, 0) == 0x101010ff
+    assert pixel_of(out, 0, 1) == 0x20ff20ff
+    assert pixel_of(out, 1, 1) == 0x1010ffff
+}
+
+test "rotate 90 counter-clockwise permutes pixels exactly" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let out = rotate(src, 90, 0xdeadbeef)
+    assert out.w == 2 && out.h == 2
+    // Q16 sin/cos land exactly on 0 and 1 at 90 degrees: pure permutation.
+    assert pixel_of(out, 0, 0) == 0x101010ff
+    assert pixel_of(out, 1, 0) == 0x1010ffff
+    assert pixel_of(out, 0, 1) == 0xff2020ff
+    assert pixel_of(out, 1, 1) == 0x20ff20ff
+    // Same answer as three clockwise quarter turns of the canvas helper.
+    let thrice = rotate90(rotate90(rotate90(src)))
+    assert pixel_of(out, 0, 0) == pixel_of(thrice, 0, 0)
+    assert pixel_of(out, 1, 0) == pixel_of(thrice, 1, 0)
+    assert pixel_of(out, 0, 1) == pixel_of(thrice, 0, 1)
+    assert pixel_of(out, 1, 1) == pixel_of(thrice, 1, 1)
+}
+
+test "rotate -90 matches one clockwise quarter turn" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let out = rotate(src, 0 - 90, 0xdeadbeef)
+    assert out.w == 2 && out.h == 2
+    assert pixel_of(out, 0, 0) == 0x20ff20ff
+    assert pixel_of(out, 1, 0) == 0xff2020ff
+    assert pixel_of(out, 0, 1) == 0x1010ffff
+    assert pixel_of(out, 1, 1) == 0x101010ff
+}
+
+test "rotate 45 on 3x2 expands to 4x4 with filled corners" {
+    let src = new_image(3, 2)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 3, 0, 0, 0xff2020ff)
+    put_pixel(mut spx, 3, 1, 0, 0x101010ff)
+    put_pixel(mut spx, 3, 2, 0, 0xff2020ff)
+    put_pixel(mut spx, 3, 0, 1, 0x101010ff)
+    put_pixel(mut spx, 3, 1, 1, 0xff2020ff)
+    put_pixel(mut spx, 3, 2, 1, 0x101010ff)
+    let out = rotate(src, 45, 0x00000000)
+    assert out.w == 4 && out.h == 4
+    // Full replica of the Q16 path: corners fall outside the source.
+    assert pixel_of(out, 0, 0) == 0x00000000
+    assert pixel_of(out, 3, 0) == 0x00000000
+    assert pixel_of(out, 3, 1) == 0x00000000
+    assert pixel_of(out, 3, 2) == 0x00000000
+    assert pixel_of(out, 3, 3) == 0x00000000
+    // Interior blends (exact fixed-point values).
+    assert pixel_of(out, 2, 0) == 0xe21e1eff
+    assert pixel_of(out, 1, 1) == 0x2d1212ff
+    assert pixel_of(out, 2, 1) == 0x671616ff
+    assert pixel_of(out, 0, 2) == 0xe21e1eff
+    assert pixel_of(out, 1, 2) == 0x671616ff
+}
+
+test "rotate 30 blends distinct alphas through u64 accumulation" {
+    // R=G=B=0 isolates the alpha channel across the Q16*Q16 multiply.
+    let src = new_image(3, 1)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 3, 0, 0, 0x00000010)
+    put_pixel(mut spx, 3, 1, 0, 0x00000080)
+    put_pixel(mut spx, 3, 2, 0, 0x000000ff)
+    let out = rotate(src, 30, 0x00000000)
+    assert out.w == 4 && out.h == 3
+    assert pixel_of(out, 2, 0) == 0x000000ff
+    assert pixel_of(out, 0, 1) == 0x00000010
+    assert pixel_of(out, 1, 1) == 0x00000069
+    assert pixel_of(out, 1, 2) == 0x00000000
+}
+
+test "rotated source fits back through resize" {
+    // Rotate output -> resize back to source size keeps corners and is
+    // lossless along the average for wide dims (envelope check, not exact).
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let rot = rotate(src, 30, 0x00000000)
+    let back = resize(rot, 2, 2, ResizeMethod.Bilinear)
+    assert back.w == 2 && back.h == 2
+    assert count_alpha(back) == 4
+}
+
+test "line diagonal lands exact pixels" {
+    let img = new_image(4, 4)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    line(mut px, 4, 4, 0, 0, 3, 3, 0x11223344)
+    assert pixel_of(img, 0, 0) == 0x11223344
+    assert pixel_of(img, 1, 1) == 0x11223344
+    assert pixel_of(img, 2, 2) == 0x11223344
+    assert pixel_of(img, 3, 3) == 0x11223344
+    assert pixel_of(img, 1, 0) == 0x00000000
+    assert pixel_of(img, 0, 1) == 0x00000000
+}
+
+test "line inclusive endpoints cover horizontal span" {
+    let img = new_image(3, 3)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    line(mut px, 3, 3, 0, 2, 2, 2, 0x11223344)
+    assert pixel_of(img, 0, 2) == 0x11223344
+    assert pixel_of(img, 1, 2) == 0x11223344
+    assert pixel_of(img, 2, 2) == 0x11223344
+    assert pixel_of(img, 1, 1) == 0x00000000
+}
+
+test "line vertical clipped above the canvas" {
+    let img = new_image(3, 3)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    line(mut px, 3, 3, 1, 0 - 2, 1, 2, 0x112233ff)
+    assert pixel_of(img, 1, 0) == 0x112233ff
+    assert pixel_of(img, 1, 1) == 0x112233ff
+    assert pixel_of(img, 1, 2) == 0x112233ff
+    assert pixel_of(img, 0, 0) == 0x00000000
+    assert pixel_of(img, 2, 2) == 0x00000000
+}
+
+test "line degenerate deltas draw a single pixel" {
+    let img = new_image(2, 2)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    line(mut px, 2, 2, 1, 1, 1, 1, 0x11223344)
+    assert pixel_of(img, 1, 1) == 0x11223344
+    assert pixel_of(img, 0, 0) == 0x00000000
+}
+
+test "line fully outside leaves the canvas untouched" {
+    let img = new_image(3, 3)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    line(mut px, 3, 3, 0 - 5, 0 - 5, 0 - 1, 0 - 1, 0x11223344)
+    assert pixel_of(img, 0, 0) == 0x00000000
+    assert pixel_of(img, 2, 2) == 0x00000000
+}
