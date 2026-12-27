@@ -1,0 +1,57 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "brotli"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.24"
+      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
+      hash: "blake3:34e30df77accd39de278609f30181eeae12ff323e1950d86f8089570b24ef1a6"
+      path: "pkg/brotli"
+    }
+    LockedDep {
+      name: "font"
+      url: "https://knot1.tangled.sh/did:plc:uvswugzpidf7go6hapeyoqgn"
+      version: "0.1.0"
+      commit: "ae37ad24cc92e8dc81012828b6f8009e7d03afa7"
+      hash: "blake3:3442397286260f9b81493ed72c11276d9fd7cba5206f11df76e5af12447243af"
+      path: "font"
+    }
+    LockedDep {
+      name: "font_raster"
+      url: "https://github.com/adonm/blood-font-raster.git"
+      version: "0.2.0"
+      ref: "refs/tags/v0.2.0"
+      commit: "03d32bcb6ea4232ff0d97121228ca7eb595868aa"
+      hash: "blake3:202e13f2fcbfa5d30b376c91d97d4a3bbd0a5a02109182dee422ce5d081140e7"
+      deps: ["shape", "woff"]
+    }
+    LockedDep {
+      name: "image"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.24"
+      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
+      hash: "blake3:bee8780476b76997296784ad15dbf615c57e1adab89f4223d501029fb91e6af0"
+      path: "pkg/image"
+    }
+    LockedDep {
+      name: "shape"
+      url: "https://knot1.tangled.sh/did:plc:uvswugzpidf7go6hapeyoqgn"
+      version: "0.1.0"
+      commit: "ae37ad24cc92e8dc81012828b6f8009e7d03afa7"
+      hash: "blake3:0c3104d6e93a63b4f503a0997263179236a33f50c1d2bbc922052bb1a72553c2"
+      path: "shape"
+      deps: ["font"]
+    }
+    LockedDep {
+      name: "woff"
+      url: "https://github.com/adonm/blood-woff.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.1"
+      commit: "8804da8ac4093503d212a10dbe6d3867795e429d"
+      hash: "blake3:cabab00f29c6bc41c5f9ea0ca47eac17cad9be2407030da7bbd9d389b5806e26"
+      deps: ["brotli"]
+    }
+  ]
+}

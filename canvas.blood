@@ -1,0 +1,190 @@
+/// `pillowcase`: Pillow-style 2D canvas over straight RGBA8 `image.Image`.
+/// Colors are u32 packed 0xRRGGBBAA (R in the high byte, A in the low byte).
+namespace pillowcase
+
+/// Read one pixel as 0xRRGGBBAA.
+pub fn pixel_of(source: view image.Image, x: u32, y: u32) -> u32 {
+    let off = (y.to_u64() * source.w.to_u64() + x.to_u64()) * 4
+    (source.pixels[off].to_u32() << 24)
+        | (source.pixels[off + 1].to_u32() << 16)
+        | (source.pixels[off + 2].to_u32() << 8)
+        | source.pixels[off + 3].to_u32()
+}
+
+priv fn put_pixel(mut px: [u8], w: u32, x: u32, y: u32, color: u32) {
+    let off = (y.to_u64() * w.to_u64() + x.to_u64()) * 4
+    px[off] = (color >> 24).to_u8()
+    px[off + 1] = ((color >> 16) & 255).to_u8()
+    px[off + 2] = ((color >> 8) & 255).to_u8()
+    px[off + 3] = (color & 255).to_u8()
+}
+
+/// Solid rect fill, bounds-clipped. Replaces pixels (Pillow draw default).
+pub fn fill(mut px: [u8], w: u32, h: u32, x: u32, y: u32, fw: u32, fh: u32, color: u32) {
+    if x >= w || y >= h { return }
+    let fw_end = fw
+    let fh_end = fh
+    if x + fw_end > w { fw_end = w - x }
+    if y + fh_end > h { fh_end = h - y }
+    let dy: u32 = 0
+    while dy < fh_end {
+        let dx: u32 = 0
+        while dx < fw_end {
+            put_pixel(mut px, w, x + dx, y + dy, color)
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+}
+
+/// Filled circle by bounding-box scan with distance check.
+pub fn circle(mut px: [u8], w: u32, h: u32, cx: u32, cy: u32, r: u32, color: u32) {
+    let r2 = r.to_i64() * r.to_i64()
+    let x0 = if cx >= r { cx - r } else { 0 }
+    let y0 = if cy >= r { cy - r } else { 0 }
+    let x1 = if cx + r + 1 > w { w } else { cx + r + 1 }
+    let y1 = if cy + r + 1 > h { h } else { cy + r + 1 }
+    let yy = y0
+    while yy < y1 {
+        let xx = x0
+        while xx < x1 {
+            let cdx = xx.to_i64() - cx.to_i64()
+            let cdy = yy.to_i64() - cy.to_i64()
+            if cdx * cdx + cdy * cdy <= r2 {
+                put_pixel(mut px, w, xx, yy, color)
+            }
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+}
+
+/// Stroked rect of thickness `t`, drawn as four clipped fills (corner overlap is harmless).
+pub fn rect_stroke(mut px: [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, rh: u32, color: u32, t: u32) {
+    if t == 0 || rw == 0 || rh == 0 { return }
+    let tw = if t > rw { rw } else { t }
+    let th = if t > rh { rh } else { t }
+    fill(mut px, w, h, x, y, rw, th, color)
+    fill(mut px, w, h, x, y + rh - th, rw, th, color)
+    fill(mut px, w, h, x, y, tw, rh, color)
+    fill(mut px, w, h, x + rw - tw, y, tw, rh, color)
+}
+
+/// New zeroed RGBA8 image. Constructing `image.Image` directly: fields are
+/// package-private, so all allocation funnels through here.
+priv fn new_image(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = Vec.filled(w.to_u64() * h.to_u64() * 4, 0)
+    image.Image { w: w, h: h, pixels: move pixels }
+}
+
+/// Crop a sub-rectangle (bounds-clipped) -> new image. Out-of-range -> empty.
+pub fn crop(source: view image.Image, x: u32, y: u32, cw: u32, ch: u32) -> image.Image {
+    if x >= source.w || y >= source.h { return new_image(0, 0) }
+    let cwc = cw
+    let chc = ch
+    if x + cwc > source.w { cwc = source.w - x }
+    if y + chc > source.h { chc = source.h - y }
+    let dst = new_image(cwc, chc)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let dy: u32 = 0
+    while dy < chc {
+        let dx: u32 = 0
+        while dx < cwc {
+            put_pixel(mut dst_px, cwc, dx, dy, pixel_of(source, x + dx, y + dy))
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    dst
+}
+
+/// Horizontal flip -> new image.
+pub fn flip_h(source: view image.Image) -> image.Image {
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            put_pixel(mut dst_px, source.w, x, y, pixel_of(source, source.w - 1 - x, y))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
+
+/// Vertical flip -> new image.
+pub fn flip_v(source: view image.Image) -> image.Image {
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            put_pixel(mut dst_px, source.w, x, y, pixel_of(source, x, source.h - 1 - y))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
+
+/// Clockwise 90-degree rotation -> new image with swapped dimensions.
+pub fn rotate90(source: view image.Image) -> image.Image {
+    let dst = new_image(source.h, source.w)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            put_pixel(mut dst_px, source.h, source.h - 1 - y, x, pixel_of(source, x, y))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
+
+/// Source-over (Porter-Duff, Pillow `alpha_composite` semantics) composite of
+/// `src` onto the destination buffer at offset (dx, dy). Negative offsets clip.
+/// Formula: out_a = sa + da*(255-sa)/255; out_rgb = (sr*sa*255 + dr*da*(255-sa)) / (out_a*255),
+/// all with round-half-up. u32 worst case is ~33.5M per numerator term — no overflow.
+pub fn paste(mut dst_px: [u8], dst_w: u32, dst_h: u32, src: view image.Image, dx: i32, dy: i32) {
+    let dw = dst_w.to_i64()
+    let dh = dst_h.to_i64()
+    let sy: u32 = 0
+    while sy < src.h {
+        let ty = dy.to_i64() + sy.to_i64()
+        if ty >= 0 && ty < dh {
+            let sx: u32 = 0
+            while sx < src.w {
+                let tx = dx.to_i64() + sx.to_i64()
+                if tx >= 0 && tx < dw {
+                    let spx = pixel_of(src, sx, sy)
+                    let sa = spx & 255
+                    if sa > 0 {
+                        let off = (ty.to_u64() * dst_w.to_u64() + tx.to_u64()) * 4
+                        let sr = (spx >> 24) & 255
+                        let sg = (spx >> 16) & 255
+                        let sb = (spx >> 8) & 255
+                        let da = dst_px[off + 3].to_u32()
+                        let inv = 255 - sa
+                        let out_a = sa + (da * inv + 127) / 255
+                        let den = out_a * 255
+                        let half = den / 2
+                        let out_r = (sr * sa * 255 + dst_px[off].to_u32() * da * inv + half) / den
+                        let out_g = (sg * sa * 255 + dst_px[off + 1].to_u32() * da * inv + half) / den
+                        let out_b = (sb * sa * 255 + dst_px[off + 2].to_u32() * da * inv + half) / den
+                        dst_px[off] = out_r.to_u8()
+                        dst_px[off + 1] = out_g.to_u8()
+                        dst_px[off + 2] = out_b.to_u8()
+                        dst_px[off + 3] = out_a.to_u8()
+                    }
+                }
+                sx = sx + 1
+            }
+        }
+        sy = sy + 1
+    }
+}

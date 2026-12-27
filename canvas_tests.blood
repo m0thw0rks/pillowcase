@@ -1,0 +1,117 @@
+/// Hand-computed behavioral tests for pillowcase canvas ops.
+namespace pillowcase
+
+/// Build a 2x2 image from four 0xRRGGBBAA colors, row-major: a b / c d.
+priv fn quad(a: u32, b: u32, c: u32, d: u32) -> image.Image {
+    let img = new_image(2, 2)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    fill(mut px, 2, 2, 0, 0, 1, 1, a)
+    fill(mut px, 2, 2, 1, 0, 1, 1, b)
+    fill(mut px, 2, 2, 0, 1, 1, 1, c)
+    fill(mut px, 2, 2, 1, 1, 1, 1, d)
+    img
+}
+
+priv fn count_alpha(img: view image.Image) -> u32 {
+    let n: u32 = 0
+    let i: u64 = 3
+    while i < img.pixels.len() {
+        if img.pixels[i] > 0 { n = n + 1 }
+        i = i + 4
+    }
+    n
+}
+
+test "fill writes packed RGBA" {
+    let img = new_image(4, 4)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    fill(mut px, 4, 4, 0, 0, 4, 4, 0xff0000ff)
+    assert pixel_of(img, 0, 0) == 0xff0000ff
+    assert pixel_of(img, 3, 3) == 0xff0000ff
+}
+
+test "fill clips to canvas bounds" {
+    let img = new_image(3, 3)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    fill(mut px, 3, 3, 2, 2, 4, 4, 0xffffffff)
+    assert pixel_of(img, 2, 2) == 0xffffffff
+    assert pixel_of(img, 1, 2) == 0
+    assert pixel_of(img, 2, 1) == 0
+    assert count_alpha(img) == 1
+}
+
+test "circle r=2 covers 13 pixels" {
+    let img = new_image(9, 9)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    circle(mut px, 9, 9, 4, 4, 2, 0xffffffff)
+    assert count_alpha(img) == 13
+}
+
+test "rect_stroke t=1 on 5x5 covers 16 perimeter pixels" {
+    let img = new_image(7, 7)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    rect_stroke(mut px, 7, 7, 1, 1, 5, 5, 0xffffffff, 1)
+    assert count_alpha(img) == 16
+    assert pixel_of(img, 3, 3) == 0
+}
+
+test "crop extracts sub-rect" {
+    let src = quad(0x110000ff, 0x220000ff, 0x330000ff, 0x440000ff)
+    let c = crop(src, 1, 0, 1, 2)
+    assert c.w == 1 && c.h == 2
+    assert pixel_of(c, 0, 0) == 0x220000ff
+    assert pixel_of(c, 0, 1) == 0x440000ff
+}
+
+test "crop fully out of range is empty" {
+    let src = quad(0x110000ff, 0x220000ff, 0x330000ff, 0x440000ff)
+    let c = crop(src, 9, 9, 2, 2)
+    assert c.w == 0 && c.h == 0
+}
+
+test "flip and rotate geometry" {
+    let src = quad(0x110000ff, 0x220000ff, 0x330000ff, 0x440000ff)
+    let fh = flip_h(src)
+    assert pixel_of(fh, 0, 0) == 0x220000ff
+    assert pixel_of(fh, 1, 1) == 0x330000ff
+    let fv = flip_v(src)
+    assert pixel_of(fv, 0, 0) == 0x330000ff
+    let r = rotate90(src)
+    assert r.w == 2 && r.h == 2
+    assert pixel_of(r, 1, 0) == 0x110000ff
+    assert pixel_of(r, 0, 1) == 0x440000ff
+}
+
+test "paste opaque overwrites exactly" {
+    let dst = new_image(2, 2)
+    let dpx = dst.pixels.slice_mut(0, dst.pixels.len())
+    fill(mut dpx, 2, 2, 0, 0, 2, 2, 0x102030ff)
+    let src = quad(0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff)
+    paste(mut dpx, 2, 2, src, 0, 0)
+    assert pixel_of(dst, 1, 1) == 0xffffffff
+}
+
+test "paste half-alpha matches hand-computed blend" {
+    // dst (55, 85, 115, 255), src (200, 150, 100, 128)
+    // out_a = 255; round(sr*sa*255 + dr*da*(255-sa) + den/2) / den with den = 65025:
+    // r: (6528000 + 1781175) = 127.78 -> 128
+    // g: (4896000 + 2752725) = 117.63 -> 118
+    // b: (3264000 + 3724275) = 107.48 -> 107
+    let dst = new_image(1, 1)
+    let dpx = dst.pixels.slice_mut(0, dst.pixels.len())
+    fill(mut dpx, 1, 1, 0, 0, 1, 1, 0x375573ff)
+    let src = quad(0xc8966480, 0, 0, 0)
+    paste(mut dpx, 1, 1, src, 0, 0)
+    assert pixel_of(dst, 0, 0) == 0x80766bff
+}
+
+test "paste zero-alpha leaves dst untouched and offset clips" {
+    let dst = new_image(2, 2)
+    let dpx = dst.pixels.slice_mut(0, dst.pixels.len())
+    fill(mut dpx, 2, 2, 0, 0, 2, 2, 0x102030ff)
+    let src = quad(0xff000000, 0xff0000ff, 0, 0)
+    paste(mut dpx, 2, 2, src, 1, 0)
+    // src(0,0) has a=0 -> dst(1,0) unchanged; src(1,0) lands off-canvas
+    assert pixel_of(dst, 1, 0) == 0x102030ff
+    assert pixel_of(dst, 0, 0) == 0x102030ff
+}
