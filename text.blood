@@ -1,0 +1,77 @@
+/// Text drawing over the pillowcase canvas via the font_raster dep.
+/// Shaped runs come from `FaceSet.shape`, glyphs from `GlyphCache.rasterize`
+/// (R8 alpha), blended source-over with f64 math (no u8 fast path) so
+/// antialiased edges compose the way Pillow does. Colors stay packed
+/// 0xRRGGBBAA; `x`/`y_baseline` position the pen on the baseline.
+/// Note: with the EMPTY FaceSet (no fonts loaded) the builtin 5x7 font has a
+/// FLAT advance (0.52 * size_pt) — `measure_text` will not match real font
+/// metrics on that path; fine for tests, wrong for layout.
+namespace pillowcase
+
+/// Blend one coverage value (`cov` 0..255) of `color` into dst pixel at off.
+priv fn blend_cov(mut px: [u8], off: u64, color: u32, cov: u32) {
+    let ca = (color & 255).to_f64() / 255.0 * cov.to_f64() / 255.0
+    if ca <= 0.0 { return }
+    let da = px[off + 3].to_f64() / 255.0
+    let out_a = ca + da * (1.0 - ca)
+    if out_a <= 0.0 { return }
+    let sr = ((color >> 24) & 255).to_f64() / 255.0
+    let sg = ((color >> 16) & 255).to_f64() / 255.0
+    let sb = ((color >> 8) & 255).to_f64() / 255.0
+    let w = da * (1.0 - ca)
+    px[off] = ((sr * ca + px[off].to_f64() / 255.0 * w) / out_a * 255.0 + 0.5).trunc().to_u8()
+    px[off + 1] = ((sg * ca + px[off + 1].to_f64() / 255.0 * w) / out_a * 255.0 + 0.5).trunc().to_u8()
+    px[off + 2] = ((sb * ca + px[off + 2].to_f64() / 255.0 * w) / out_a * 255.0 + 0.5).trunc().to_u8()
+    px[off + 3] = (out_a * 255.0 + 0.5).trunc().to_u8()
+}
+
+/// Draw `text` at (`x`, `y_baseline`) in `color`, rasterized at `size_pt`.
+/// Pass the same `GlyphCache` across calls — rasterizing is the expensive step.
+pub fn draw_text(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    mut cache: font_raster.GlyphCache,
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    x: i32,
+    y_baseline: i32,
+    text: str,
+    size_pt: f32,
+    color: u32,
+) {
+    let glyphs = fs.shape(slot, text, size_pt)
+    let pen_x = x.to_f64()
+    let i: u64 = 0
+    while i < glyphs.len() {
+        let g = glyphs[i]
+        let rg = font_raster.GlyphCache.rasterize(mut cache, fs, g.face_slot, g.gid, g.codepoint, size_pt)
+        let gx0 = (pen_x + g.x_offset.to_f64() + 0.5).trunc().to_i64() + rg.bearing_x.to_i64()
+        let gy0 = y_baseline.to_i64() + (g.y_offset.to_f64() + 0.5).trunc().to_i64() - rg.bearing_y.to_i64()
+        let gy: u32 = 0
+        while gy < rg.height {
+            let ty = gy0 + gy.to_i64()
+            if ty >= 0 && ty < h.to_i64() {
+                let gx: u32 = 0
+                while gx < rg.width {
+                    let tx = gx0 + gx.to_i64()
+                    if tx >= 0 && tx < w.to_i64() {
+                        let cov = rg.alpha[(gy.to_u64() * rg.width.to_u64() + gx.to_u64())].to_u32()
+                        if cov > 0 {
+                            blend_cov(mut px, (ty.to_u64() * w.to_u64() + tx.to_u64()) * 4, color, cov)
+                        }
+                    }
+                    gx = gx + 1
+                }
+            }
+            gy = gy + 1
+        }
+        pen_x = pen_x + g.x_advance.to_f64()
+        i = i + 1
+    }
+}
+
+/// Advance width of `text` at `size_pt` (delegates to FaceSet.measure_width).
+pub fn measure_text(fs: view font_raster.FaceSet, slot: u8, text: str, size_pt: f32) -> f32 {
+    fs.measure_width(slot, text, size_pt)
+}

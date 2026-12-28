@@ -1,0 +1,75 @@
+/// Pixel-exact tests for pillowcase text drawing on FontRaster's EMPTY
+/// FaceSet builtin 5x7 font (deterministic, zero fixtures on disk).
+/// At size_pt 10: glyph height h = round(10*0.72) = 7, w = round(h*5/7) = 5,
+/// bearing_x = 1, alpha values are pure {0, 255}, flat advance = 5.2/char.
+namespace pillowcase
+
+/// 'A' bitmap applied at origin (ox, oy): 0x0E,0x11,0x11,0x1F,0x11,0x11,0x11 (bit 4 = leftmost).
+priv fn expect_a(img: view image.Image, ox: u32, oy: u32) {
+    let rows: [u32] = [0x0Eu32, 0x11u32, 0x11u32, 0x1Fu32, 0x11u32, 0x11u32, 0x11u32]
+    let row: u32 = 0
+    while row < 7 {
+        let col: u32 = 0
+        while col < 5 {
+            let want: u32 = if (rows[row] >> (4 - col)) & 1 == 1 { 0xffffffff } else { 0 }
+            assert pixel_of(img, ox + col, oy + row) == want
+            col = col + 1
+        }
+        row = row + 1
+    }
+}
+
+test "draw_text renders builtin 'A' pixel-exact at size 10" {
+    let fs = font_raster.FaceSet.new()
+    let cache = font_raster.GlyphCache.new()
+    let img = new_image(8, 10)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    // Baseline 8, bearing_y 7 -> top row y = 8 - 7 = 1; bearing_x 1 -> x 1..5.
+    draw_text(mut px, 8, 10, mut cache, fs, 0u8, 0, 8, "A", 10.0, 0xffffffff)
+    expect_a(img, 1, 1)
+    assert count_alpha(img) == 18
+}
+
+test "draw_text advances pen by flat 5.2 per glyph" {
+    let fs = font_raster.FaceSet.new()
+    let cache = font_raster.GlyphCache.new()
+    let img = new_image(14, 10)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    draw_text(mut px, 14, 10, mut cache, fs, 0u8, 0, 8, "AA", 10.0, 0xffffffff)
+    // Second 'A' starts at pen_x 5.2 -> round -> x 5, plus bearing 1 -> 6..10.
+    expect_a(img, 1, 1)
+    expect_a(img, 6, 1)
+    assert count_alpha(img) == 36
+}
+
+test "draw_text 'g' descender: bearing_y 6 not 7" {
+    let fs = font_raster.FaceSet.new()
+    let cache = font_raster.GlyphCache.new()
+    let img = new_image(8, 10)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    draw_text(mut px, 8, 10, mut cache, fs, 0u8, 0, 8, "g", 10.0, 0xffffffff)
+    // bearing_y = 7 - 7/4 = 6 -> top row y = 8 - 6 = 2; bitmap rows:
+    // 0x00,0x0F,0x11,0x11,0x0F,0x01,0x0E -> descender occupies rows 5-6.
+    assert pixel_of(img, 1, 1) == 0
+    assert pixel_of(img, 2, 3) == 0xffffffff
+    assert pixel_of(img, 4, 8) == 0xffffffff
+}
+
+test "measure_text uses flat builtin advance" {
+    let fs = font_raster.FaceSet.new()
+    let w1 = measure_text(fs, 0u8, "A", 10.0)
+    let w4 = measure_text(fs, 0u8, "AAAA", 10.0)
+    assert (w1 - 5.2).abs() < 0.01
+    assert (w4 - 20.8).abs() < 0.01
+}
+
+test "draw_text clips at canvas edge" {
+    let fs = font_raster.FaceSet.new()
+    let cache = font_raster.GlyphCache.new()
+    let img = new_image(3, 10)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    draw_text(mut px, 3, 10, mut cache, fs, 0u8, 1, 12, "A", 10.0, 0xffffffff)
+    // x 2 covers cols 3-6 of the glyph-relative map; cols 2-4 (0-indexed) hit.
+    assert pixel_of(img, 0, 5) == 0
+    assert count_alpha(img) > 0
+}
