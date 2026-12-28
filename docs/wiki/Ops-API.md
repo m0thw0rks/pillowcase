@@ -45,5 +45,7 @@ Text lives in its own module — see [Text](Text) for `draw_text` and `measure_t
 
 ## Filters
 
-`alpha_over`, `grayscale`, `invert`, `box_blur` are in flight (v0.1.1) and will
-be documented here when landed.
+`alpha_over` (PIL `Image.alpha_composite` overlay paste), `grayscale` (Pillow
+L conversion), `invert` (255−channel, alpha kept), and `box_blur` (separable
+box filter, radius r window 2r+1, edge clamp) live in `filters.blood`. Formula
+details: [[Port-Notes]].
