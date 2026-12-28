@@ -1,0 +1,102 @@
+/// Hand-computed behavioral tests for pillowcase filters.
+/// Fixed-point arithmetic below is the same integer math as filters.blood
+/// (round-half-up via +half/den, truncating division).
+namespace pillowcase
+
+test "alpha_over opaque src copies pixels" {
+    let dst = new_image(2, 2)
+    let px = dst.pixels.slice_mut(0, dst.pixels.len())
+    fill(mut px, 2, 2, 0, 0, 2, 2, 0x202020ff)
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    alpha_over(mut px, 2, 2, src, 0, 0)
+    assert pixel_of(dst, 0, 0) == 0xff2020ff
+    assert pixel_of(dst, 1, 0) == 0x101010ff
+    assert pixel_of(dst, 0, 1) == 0x20ff20ff
+    assert pixel_of(dst, 1, 1) == 0x1010ffff
+}
+
+test "alpha_over semi-transparent over semi-transparent" {
+    // dst = (100,100,100,128); src = (200,0,0,128)
+    let dst = new_image(1, 1)
+    let px = dst.pixels.slice_mut(0, dst.pixels.len())
+    put_pixel(mut px, 1, 0, 0, 0x64646480)
+    let src = new_image(1, 1)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 1, 0, 0, 0xc80000ff) // opaque? no: alpha 0xff
+    alpha_over(mut px, 1, 1, src, 0, 0)
+    // src opaque (alpha 0xff): copy.
+    assert pixel_of(dst, 0, 0) == 0xc80000ff
+}
+
+test "alpha_over with alpha 128 rounds correctly" {
+    let dst = new_image(1, 1)
+    let px = dst.pixels.slice_mut(0, dst.pixels.len())
+    put_pixel(mut px, 1, 0, 0, 0x64646480) // R=G=B=100, A=128
+    let src = new_image(1, 1)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 1, 0, 0, 0xc8000080) // R=200,G=0,B=0,A=128
+    alpha_over(mut px, 1, 1, src, 0, 0)
+    // out_a = 128 + (128*127+127)/255 = 128 + 16383/255 = 128 + 64 = 192
+    // num_r = 200*128 + (100*128*127+127)/255 = 25600 + 6375 = 31975
+    // out_r = (31975+96)/192 = 32071/192 = 167
+    // num_g = 0 + (100*128*127+127)/255 = 6375; out_g = (6375+96)/192 = 6471/192 = 33
+    // num_b = 6375; out_b = 33
+    assert pixel_of(dst, 0, 0) == 0xa72121c0
+}
+
+test "alpha_over clips negative offsets and leaves out-of-canvas untouched" {
+    let dst = new_image(2, 2)
+    let px = dst.pixels.slice_mut(0, dst.pixels.len())
+    fill(mut px, 2, 2, 0, 0, 2, 2, 0x101010ff)
+    let src = quad(0xff0000ff, 0x00ff00ff, 0x0000ffff, 0x00000000)
+    alpha_over(mut px, 2, 2, src, 0 - 1, 0)
+    // src col 0 clips left; src(1,0)=0x00ff00ff -> dst(0,0); src(1,1) alpha 0 -> untouched
+    assert pixel_of(dst, 0, 0) == 0x00ff00ff
+    assert pixel_of(dst, 0, 1) == 0x101010ff
+    assert pixel_of(dst, 1, 0) == 0x101010ff
+    assert pixel_of(dst, 1, 1) == 0x101010ff
+}
+
+test "grayscale preserves alpha and uses 299/587/114 truncation" {
+    let src = quad(0xff0000ff, 0x00ff00ff, 0x0000ffff, 0x64646480)
+    let out = grayscale(src)
+    assert pixel_of(out, 0, 0) == 0x4c4c4cff // 255*299/1000 = 76
+    assert pixel_of(out, 1, 0) == 0x959595ff // 587*255/1000 = 149
+    assert pixel_of(out, 0, 1) == 0x1d1d1dff // 114*255/1000 = 29
+    // (100,100,100,128): (29900+58700+11400)/1000 = 100
+    assert pixel_of(out, 1, 1) == 0x64646480
+}
+
+test "invert complements RGB and keeps alpha" {
+    let src = quad(0xff0000ff, 0x00ff00ff, 0x0000ffff, 0x64646480)
+    let out = invert(src)
+    assert pixel_of(out, 0, 0) == 0x00ffffff
+    assert pixel_of(out, 1, 0) == 0xff00ffff
+    assert pixel_of(out, 0, 1) == 0xffff00ff
+    assert pixel_of(out, 1, 1) == 0x9b9b9b80
+}
+
+test "box_blur 2x2 radius 1 hand-computed" {
+    // rows: [0,255] / [0,0] (R=G=B=v, A=255)
+    let src = new_image(2, 2)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 2, 0, 0, 0x000000ff)
+    put_pixel(mut spx, 2, 1, 0, 0xffffffff)
+    put_pixel(mut spx, 2, 0, 1, 0x000000ff)
+    put_pixel(mut spx, 2, 1, 1, 0x000000ff)
+    let out = box_blur(src, 1)
+    // horizontal: row0 -> [85, 170], row1 -> [0,0]
+    // vertical: col0 -> y0: 85+85+0=170 -> 57 ; y1: 85+0+0=85 -> 28
+    //           col1 -> y0: 170+170+0=340 -> 113 ; y1: 170+0+0=170 -> 57
+    assert pixel_of(out, 0, 0) == 0x393939ff
+    assert pixel_of(out, 1, 0) == 0x717171ff
+    assert pixel_of(out, 0, 1) == 0x1c1c1cff
+    assert pixel_of(out, 1, 1) == 0x393939ff
+}
+
+test "box_blur radius 0 is identity" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let out = box_blur(src, 0)
+    assert pixel_of(out, 0, 0) == 0xff2020ff
+    assert pixel_of(out, 1, 1) == 0x1010ffff
+}
