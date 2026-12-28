@@ -220,3 +220,94 @@ pub fn autocontrast(source: view image.Image) -> image.Image {
     }
     dst
 }
+
+/// Pillow ImageOps.equalize (lite): per-RGB-channel histogram equalization.
+/// cdf[v] = count of pixels whose channel value <= v; out = round-half-up
+/// (cdf[v] * 255 / total). Alpha preserved; a flat channel is identity.
+pub fn equalize(source: view image.Image) -> image.Image {
+    if source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    let total = source.w.to_u64() * source.h.to_u64()
+    let rhist = [0u64; 256]
+    let ghist = [0u64; 256]
+    let bhist = [0u64; 256]
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            let p = pixel_of(source, x, y)
+            rhist[(p >> 24) & 255] = rhist[(p >> 24) & 255] + 1
+            ghist[(p >> 16) & 255] = ghist[(p >> 16) & 255] + 1
+            bhist[(p >> 8) & 255] = bhist[(p >> 8) & 255] + 1
+            x = x + 1
+        }
+        y = y + 1
+    }
+    let rmin = 255
+    let rmax = 0
+    let gmin = 255
+    let gmax = 0
+    let bmin = 255
+    let bmax = 0
+    let v: u32 = 0
+    while v < 256 {
+        if rhist[v] > 0 {
+            if v < rmin { rmin = v }
+            if v > rmax { rmax = v }
+        }
+        if ghist[v] > 0 {
+            if v < gmin { gmin = v }
+            if v > gmax { gmax = v }
+        }
+        if bhist[v] > 0 {
+            if v < bmin { bmin = v }
+            if v > bmax { bmax = v }
+        }
+        v = v + 1
+    }
+    let lut_r = [0u8; 256]
+    let lut_g = [0u8; 256]
+    let lut_b = [0u8; 256]
+    let cum: u64 = 0
+    let z: u32 = 0
+    while z < 256 {
+        cum = cum + rhist[z]
+        lut_r[z] = ((cum * 255 + total / 2) / total).to_u8()
+        z = z + 1
+    }
+    let cum2: u64 = 0
+    let z2: u32 = 0
+    while z2 < 256 {
+        cum2 = cum2 + ghist[z2]
+        lut_g[z2] = ((cum2 * 255 + total / 2) / total).to_u8()
+        z2 = z2 + 1
+    }
+    let cum3: u64 = 0
+    let z3: u32 = 0
+    while z3 < 256 {
+        cum3 = cum3 + bhist[z3]
+        lut_b[z3] = ((cum3 * 255 + total / 2) / total).to_u8()
+        z3 = z3 + 1
+    }
+    let flat_r = rmin >= 255 || rmin == rmax
+    let flat_g = gmin >= 255 || gmin == gmax
+    let flat_b = bmin >= 255 || bmin == bmax
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let dy: u32 = 0
+    while dy < source.h {
+        let dx: u32 = 0
+        while dx < source.w {
+            let p = pixel_of(source, dx, dy)
+            let r = (p >> 24) & 255
+            let g = (p >> 16) & 255
+            let b = (p >> 8) & 255
+            let nr = if flat_r { r } else { lut_r[r].to_u32() }
+            let ng = if flat_g { g } else { lut_g[g].to_u32() }
+            let nb = if flat_b { b } else { lut_b[b].to_u32() }
+            put_pixel(mut dst_px, source.w, dx, dy, (nr << 24) | (ng << 16) | (nb << 8) | (p & 255))
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    dst
+}
