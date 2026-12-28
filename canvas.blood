@@ -188,3 +188,31 @@ pub fn paste(mut dst_px: [u8], dst_w: u32, dst_h: u32, src: view image.Image, dx
         sy = sy + 1
     }
 }
+
+/// Deep copy -> new image with identical pixels.
+pub fn copy(source: view image.Image) -> image.Image {
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let off: u64 = 0
+    while off < source.pixels.len() {
+        dst_px[off] = source.pixels[off]
+        off = off + 1
+    }
+    dst
+}
+
+/// Transpose (matrix swap): dst[y, x] = src[x, y]; dims swap.
+pub fn transpose(source: view image.Image) -> image.Image {
+    let dst = new_image(source.h, source.w)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            put_pixel(mut dst_px, source.h, y, x, pixel_of(source, x, y))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}

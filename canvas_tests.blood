@@ -115,3 +115,42 @@ test "paste zero-alpha leaves dst untouched and offset clips" {
     assert pixel_of(dst, 1, 0) == 0x102030ff
     assert pixel_of(dst, 0, 0) == 0x102030ff
 }
+
+test "copy is pixel-identical" {
+    let img = quad(0x111111ff, 0x222222ff, 0x333333ff, 0x444444ff)
+    let c = copy(img)
+    assert c.w == 2 && c.h == 2
+    assert pixel_of(c, 0, 0) == 0x111111ff
+    assert pixel_of(c, 1, 0) == 0x222222ff
+    assert pixel_of(c, 0, 1) == 0x333333ff
+    assert pixel_of(c, 1, 1) == 0x444444ff
+}
+
+test "transpose swaps axes" {
+    let img = quad(0x111111ff, 0x222222ff, 0x333333ff, 0x444444ff)
+    let t = transpose(img)
+    assert t.w == 2 && t.h == 2
+    assert pixel_of(t, 0, 0) == 0x111111ff
+    assert pixel_of(t, 0, 1) == 0x222222ff
+    assert pixel_of(t, 1, 0) == 0x333333ff
+    assert pixel_of(t, 1, 1) == 0x444444ff
+}
+
+test "transpose of rectangular image swaps dims" {
+    let img = new_image(3, 2)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    fill(mut px, 3, 2, 0, 0, 1, 1, 0xa00000ff)
+    fill(mut px, 3, 2, 1, 0, 1, 1, 0xb00000ff)
+    fill(mut px, 3, 2, 2, 0, 1, 1, 0xc00000ff)
+    fill(mut px, 3, 2, 0, 1, 1, 1, 0xe00000ff)
+    fill(mut px, 3, 2, 1, 1, 1, 1, 0xf00000ff)
+    fill(mut px, 3, 2, 2, 1, 1, 1, 0x100000ff)
+    let t = transpose(img)
+    assert t.w == 2 && t.h == 3
+    assert pixel_of(t, 0, 0) == 0xa00000ff
+    assert pixel_of(t, 0, 1) == 0xb00000ff
+    assert pixel_of(t, 0, 2) == 0xc00000ff
+    assert pixel_of(t, 1, 0) == 0xe00000ff
+    assert pixel_of(t, 1, 1) == 0xf00000ff
+    assert pixel_of(t, 1, 2) == 0x100000ff
+}
