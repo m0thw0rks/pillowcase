@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pillowcase Layout Composer v1</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; display: flex; gap: 16px; padding: 16px; background: #1a1a1a; color: #eee; }
+  #side { width: 280px; flex-shrink: 0; }
+  #canvasWrap { overflow: auto; }
+  svg { background: #fff; border: 1px solid #444; display: block; }
+  button { background: #2a2a2a; color: #eee; border: 1px solid #555; padding: 6px 10px; margin: 2px 2px 2px 0; cursor: pointer; }
+  button:hover { background: #3a3a3a; }
+  input[type=file] { margin: 4px 0; }
+  input[type=number], input[type=text] { width: 60px; background: #222; color: #eee; border: 1px solid #555; padding: 2px; }
+  .layer { border: 1px solid #333; padding: 6px; margin: 4px 0; cursor: pointer; border-radius: 4px; }
+  .layer.selected { border-color: #4af; background: #223; }
+  .layer .row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  .field { display: flex; align-items: center; gap: 2px; font-size: 11px; }
+  label { font-size: 11px; color: #aaa; }
+</style>
+</head>
+<body>
+<div id="side">
+  <h1 style="font-size:16px">Layout Composer</h1>
+  <button id="btnImages">Load Image</button>
+  <input type="file" id="fileInput" accept="image/*">
+  <button id="btnText">Add Text</button>
+  <button id="btnExport">Export Blood</button>
+  <h3 style="font-size:13px;margin:12px 0 4px">Layers</h3>
+  <div id="layerList"></div>
+  <h3 style="font-size:13px;margin:12px 0 4px">Canvas</h3>
+  <div class="field"><label>w</label><input type="number" id="canvasW" value="800"><label>h</label><input type="number" id="canvasH" value="600"></div>
+  <div class="field"><label>bg</label><input type="text" id="bgColor" style="width:90px" value="0xFFFFFFFF"></div>
+  <h3 style="font-size:13px;margin:12px 0 4px">Selected layer</h3>
+  <div id="fields"></div>
+</div>
+<div id="canvasWrap"><svg id="canvas" xmlns="http://www.w3.org/2000/svg" width="800" height="600"></svg></div>
+<script src="app.js"></script>
+</body>
+</html>
