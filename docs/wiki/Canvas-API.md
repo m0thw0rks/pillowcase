@@ -65,4 +65,4 @@ pub fn rotate90(source: view image.Image) -> image.Image
 ```
 
 Whole-image transforms returning new images. `crop` clamps to source bounds when
-the box extends off-canvas (Pillow pads with 0 — see [[Port-Notes]]).
+the box extends off-canvas (Pillow pads with 0 — see [Port Notes](Port-Notes)).

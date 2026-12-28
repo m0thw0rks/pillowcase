@@ -41,11 +41,11 @@ reproducible across machines — tests in this repo are pixel-exact fixtures.
 
 ## Where to go next
 
-- **Canvas API** — drawing primitives on a pixel buffer: [[Canvas-API]]
-- **Ops API** — whole-image transforms: [[Ops-API]]
-- **Text** — font shaping, rasterization, measuring: [[Text]]
-- **Layout Composer** — place layers in a browser, emit Blood code: [[Layout-Composer]]
-- **Port notes** — which Pillow behaviors we match and where we differ: [[Port-Notes]]
+- **Canvas API** — drawing primitives on a pixel buffer: [Canvas API](Canvas-API)
+- **Ops API** — whole-image transforms: [Ops API](Ops-API)
+- **Text** — font shaping, rasterization, measuring: [Text](Text)
+- **Layout Composer** — place layers in a browser, emit Blood code: [Layout Composer](Layout-Composer)
+- **Port notes** — which Pillow behaviors we match and where we differ: [Port Notes](Port-Notes)
 
 ## Design laws
 

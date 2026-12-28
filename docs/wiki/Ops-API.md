@@ -15,7 +15,7 @@ Resample to exactly `w`×`h`.
 - `Nearest` — pixel-pick at the mapped source coordinate (Pillow `NEAREST`).
 - `Bilinear` — 2×2 weighted interpolation in fixed point, with clamped edge
   sampling. Closest practical analogue of Pillow's BILINEAR without FFI; see
-  [[Port-Notes]] for the exact-difference on edge pixels.
+  [Port Notes](Port-Notes) for the exact-difference on edge pixels.
 
 ## rotate
 
@@ -41,7 +41,7 @@ matches Pillow's default `line(width=1)` outline behavior.
 
 ## Text ops
 
-Text lives in its own module — see [[Text]] for `draw_text` and `measure_text`.
+Text lives in its own module — see [Text](Text) for `draw_text` and `measure_text`.
 
 ## Filters
 
