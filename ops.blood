@@ -179,3 +179,19 @@ pub fn line(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, y1: i32, co
         }
     }
 }
+
+/// Pillow ImageOps.thumbnail-ish: preserve aspect, downscale only.
+/// Never upscales; new dims rounded with minimum 1; uses `method`.
+pub fn thumbnail(source: view image.Image, max_w: u32, max_h: u32, method: ResizeMethod) -> image.Image {
+    if source.w == 0 || source.h == 0 || max_w == 0 || max_h == 0 { return new_image(0, 0) }
+    let sw = max_w.to_f64() / source.w.to_f64()
+    let sh = max_h.to_f64() / source.h.to_f64()
+    let mut_scale0 = if sw < sh { sw } else { sh }
+    let scale = if mut_scale0 > 1.0 { 1.0 } else { mut_scale0 }
+    let nw = (source.w.to_f64() * scale + 0.5).trunc().to_u32()
+    let nh = (source.h.to_f64() * scale + 0.5).trunc().to_u32()
+    let nw2 = if nw < 1 { 1 } else { nw }
+    let nh2 = if nh < 1 { 1 } else { nh }
+    if nw2 == source.w && nh2 == source.h { return copy(source) }
+    resize(source, nw2, nh2, method)
+}

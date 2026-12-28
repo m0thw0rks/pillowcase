@@ -191,3 +191,22 @@ test "line fully outside leaves the canvas untouched" {
     assert pixel_of(img, 0, 0) == 0x00000000
     assert pixel_of(img, 2, 2) == 0x00000000
 }
+
+test "thumbnail downscales to fit" {
+    let src = quad(0xff2020ff, 0x103232ff, 0x12ff12ff, 0x1010ffff)
+    let out = thumbnail(src, 1, 1, ResizeMethod.Nearest)
+    assert out.w == 1 && out.h == 1
+}
+
+test "thumbnail never upscales" {
+    let src = quad(0xff2020ff, 0x103232ff, 0x12ff12ff, 0x1010ffff)
+    let out = thumbnail(src, 100, 100, ResizeMethod.Nearest)
+    assert out.w == 2 && out.h == 2
+    assert pixel_of(out, 0, 0) == 0xff2020ff
+}
+
+test "thumbnail empty source gives empty" {
+    let src = new_image(0, 0)
+    let out = thumbnail(src, 10, 10, ResizeMethod.Nearest)
+    assert out.w == 0 && out.h == 0
+}
