@@ -183,15 +183,15 @@ document.getElementById("btnText").addEventListener("click", () => {
 
 document.getElementById("canvasW").addEventListener("input", e => { state.canvas.width = parseInt(e.target.value) || 800; render(); });
 document.getElementById("canvasH").addEventListener("input", e => { state.canvas.height = parseInt(e.target.value) || 600; render(); });
-document.getElementById("bgColor").addEventListener("input", e => { state.canvas.bg_color = e.target.value; });
+document.getElementById("bgColor").addEventListener("input", e => { state.canvas.bg_color = e.target.value; render(); });
 
 document.getElementById("btnExport").addEventListener("click", () => {
   const c = state.canvas;
   let out = `// Pillowcase Layout Composer — generated main.blood\n`;
-  out += `// canvas.blood:75 - new_image(w, h) -> image.Image\n`;
+  out += `// canvas.blood:23 - new_image(w, h) -> image.Image\n`;
   out += `let canvas = pillowcase.new_image(${c.width}, ${c.height})\n`;
   out += `let px = canvas.pixels.slice_mut(0, canvas.pixels.len())\n`;
-  out += `// canvas.blood:23 - fill for background\n`;
+  out += `// canvas.blood:75 - fill for background\n`;
   out += `pillowcase.fill(mut px, ${c.width}, ${c.height}, 0, 0, ${c.width}, ${c.height}, ${c.bg_color})\n`;
   for (const layer of state.layers) {
     if (layer.type === "image") {
