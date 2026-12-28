@@ -100,3 +100,22 @@ test "box_blur radius 0 is identity" {
     assert pixel_of(out, 0, 0) == 0xff2020ff
     assert pixel_of(out, 1, 1) == 0x1010ffff
 }
+
+test "autocontrast stretches each RGB channel independently, keeps alpha" {
+    // R 0..255, G 10..20, B 100..200, alpha held
+    let s2 = new_image(2, 2)
+    let px = s2.pixels.slice_mut(0, s2.pixels.len())
+    put_pixel(mut px, 2, 0, 0, 0x000a6480)   // R=0, G=10, B=100, A=128
+    put_pixel(mut px, 2, 1, 0, 0xff14c880)   // R=255, G=20, B=200, A=128
+    put_pixel(mut px, 2, 0, 1, 0x640f9690)   // R=100, G=15, B=150, A=144
+    put_pixel(mut px, 2, 1, 1, 0x320c7890)   // R=50, G=12, B=120, A=144
+    let out = autocontrast(s2)
+    // (0,0): R=0->0, G=10->0, B=100->0
+    assert pixel_of(out, 0, 0) == 0x00000080
+    // (1,0): R=255->255, G=255->255, B=255->255
+    assert pixel_of(out, 1, 0) == 0xffffff80
+    // (0,1): R=100->100, G=15->128, B=150->128; A=144
+    assert pixel_of(out, 0, 1) == 0x64808090
+    // (1,1): R=50->50, G=12->51, B=120->51; A=144
+    assert pixel_of(out, 1, 1) == 0x32333390
+}

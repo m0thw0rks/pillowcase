@@ -170,3 +170,53 @@ pub fn box_blur(source: view image.Image, radius: u32) -> image.Image {
     }
     dst
 }
+
+/// Pillow ImageOps.autocontrast (zero cutoff): per-channel min/max stretch
+/// on RGB, alpha preserved. Round-half-up; degenerate -> identity.
+pub fn autocontrast(source: view image.Image) -> image.Image {
+    if source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    let rmin = 255
+    let rmax = 0
+    let gmin = 255
+    let gmax = 0
+    let bmin = 255
+    let bmax = 0
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            let p = pixel_of(source, x, y)
+            let r = (p >> 24) & 255
+            let g = (p >> 16) & 255
+            let b = (p >> 8) & 255
+            if r < rmin { rmin = r }
+            if r > rmax { rmax = r }
+            if g < gmin { gmin = g }
+            if g > gmax { gmax = g }
+            if b < bmin { bmin = b }
+            if b > bmax { bmax = b }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    if rmin == rmax && gmin == gmax && bmin == bmax { return copy(source) }
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let dy: u32 = 0
+    while dy < source.h {
+        let dx: u32 = 0
+        while dx < source.w {
+            let p = pixel_of(source, dx, dy)
+            let r = (p >> 24) & 255
+            let g = (p >> 16) & 255
+            let b = (p >> 8) & 255
+            let nr = if rmin == rmax { r } else { ((r - rmin) * 255 + (rmax - rmin) / 2) / (rmax - rmin) }
+            let ng = if gmin == gmax { g } else { ((g - gmin) * 255 + (gmax - gmin) / 2) / (gmax - gmin) }
+            let nb = if bmin == bmax { b } else { ((b - bmin) * 255 + (bmax - bmin) / 2) / (bmax - bmin) }
+            put_pixel(mut dst_px, source.w, dx, dy, (nr << 24) | (ng << 16) | (nb << 8) | (p & 255))
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    dst
+}
