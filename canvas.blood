@@ -290,3 +290,35 @@ pub fn rounded_rectangle(mut px: [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, 
         yy = yy + 1
     }
 }
+
+/// Pillow Image.tobytes() for RGBA8 (gap-doc ask 9, codec-free lane):
+/// row-major R,G,B,A bytes, w*h*4 total. Codecs (PNG/JPEG) and file io stay
+/// in the port repo by design; this gives callers the raw interchange form
+/// Pillow's .tobytes()/.frombytes() provide.
+pub fn tobytes(source: view image.Image) -> Vec<u8> {
+    source.pixels.slice(0, source.pixels.len())
+}
+
+/// Pillow Image.frombytes("RGBA", (w, h), data) equivalent. Input is an
+/// owned buffer (e.g. from tobytes or file read) rather than a view — a
+/// `view [u8]` param's .len() does not survive lowering in this shape
+/// (toolchain rule 33; verified by bisect). `bytes` shorter than w*h*4
+/// pads missing pixels with 0 (Pillow errors; documented tolerance, same
+/// spirit as putalpha's smaller-mask rule); longer input is truncated.
+pub fn frombytes(move bytes: Vec<u8>, w: u32, h: u32) -> image.Image {
+    let img = new_image(w, h)
+    let img_px = img.pixels.slice_mut(0, img.pixels.len())
+    let need = w.to_u64() * h.to_u64() * 4
+    let n: u64 = bytes.len()
+    if need < n { n = need }
+    let full = n / 4
+    let i: u64 = 0
+    while i < full {
+        let off = i * 4
+        let p = (bytes[off].to_u32() << 24) | (bytes[off + 1].to_u32() << 16)
+            | (bytes[off + 2].to_u32() << 8) | bytes[off + 3].to_u32()
+        put_pixel(mut img_px, w, (i % w.to_u64()).to_u32(), (i / w.to_u64()).to_u32(), p)
+        i = i + 1
+    }
+    img
+}
