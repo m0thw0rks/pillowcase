@@ -17,9 +17,9 @@ Dep { name: "pillowcase", source: .Git { url: "https://github.com/m0thw0rks/pill
 |---|---|---|
 | **Canvas** | `new_image` (public constructor), `pixel_of`, `fill` (opaque-rect overwrite), `circle` (filled), `rect_stroke (thickness t)`, `ellipse` (Pillow bounding-box form, integer doubled-center test), `rounded_rectangle`, `crop` (clamped), `flip_h`/`flip_v`, `rotate90`, `copy`, `transpose`, `paste` with source-over blending (opaque fast path, integer `+127` rounding; byte-exact opaque->opaque) | Antialiased shape edges, outline/stroked ellipse and rounded_rectangle, arcs/pie/chord/polygon primitives |
 | **Ops** | `resize` with `ResizeMethod` (`Nearest` — exact; `Bilinear` — Q16.16 fixed point, <= 1 u8 of Pillow; `Bicubic` — Keys kernel a = -0.5, fixed point), `thumbnail` (aspect-preserving, never upscales), `rotate` at arbitrary degrees (counter-clockwise, bounds always expand, fill color), `line` (Bresenham, thickness 1 — same pixel set as Pillow `ImageDraw.line` width-1) | Resample filters other than NEAREST/BILINEAR/BICUBIC (LANCZOS, BOX, HAMMING), `rotate` with `expand=False` (always expands), `resize` to/from non-RGBA8 |
-| **Filters** | `alpha_over` (source-over), `grayscale` (`L = R*299/1000 + G*587/1000 + B*114/1000`, truncating divide, alpha preserved), `invert` (255 minus channel, alpha preserved), `box_blur` (integer round-half-up), `autocontrast` (Pillow `ImageOps`, per-channel min/max stretch), `equalize` | Gaussian blur, median/rank filters, unsharp mask, edge detection (Sobel etc.), colorization/tone curves, dithering |
+| **Filters** | `alpha_over` (source-over), `grayscale` (`L = R*299/1000 + G*587/1000 + B*114/1000`, truncating divide, alpha preserved), `invert` (255 minus channel, alpha preserved), `box_blur` (integer round-half-up), `gaussian_blur` (true separable Gaussian, Q16 kernel — continuous-kernel form, not Pillow's 3-box-blur approximation, so no golden parity claim), `autocontrast` (Pillow `ImageOps`, per-channel min/max stretch), `equalize`, `putalpha` (mask), `with_alpha` (constant) | Median/rank filters, unsharp mask, edge detection (Sobel etc.), colorization/tone curves, dithering |
 | **Text** | `draw_text` (baseline-anchored, f64 coverage blending), `measure_text`, and `textbbox` (per-glyph ink-box union in the draw pen frame) via `font_raster` `FaceSet`/`GlyphCache`; builtin 5x7 fallback font for empty `FaceSet` | FreeType/`ImageFont` metrics APIs (`getlength` etc.) — `font_raster` fills this role; text anchors other than the baseline (Pillow's default is top-of-ascender, `anchor="la"`); kerning/`layout` options beyond shaping from `FaceSet.shape` |
-| **Image model** | Straight (non-premultiplied) RGBA8 buffers only, deterministic integer math, pixel-exact test fixtures | Modes other than RGBA8 (`L`, `I;16`, `P`, `CMYK`, `RGB`), palettes, gamma-aware pipelines, premultiplied buffers |
+| **Image model** | Straight (non-premultiplied) RGBA8 buffers only, deterministic integer math, pixel-exact test fixtures; minimal `.convert(mode)` surface (`Mode.Rgba` -> copy, `Mode.Rgb` -> force opaque, `Mode.L` -> ITU-R 601-2 luminance plane, canonical `R=G=B` opaque form), `split()` -> 4 canonical channel planes | Modes other than RGBA8 as in-memory storage (`I;16`, `P`, `CMYK`), palettes, `merge()` (compose channels with pixel ops instead), gamma-aware pipelines, premultiplied buffers |
 | **Codecs** | — (images arrive as `image.Image`; the `image` dep is the load/save path) | PNG/JPEG/GIF encode/decode — out of scope by design |
 | **Safety** | Zero `unsafe`, zero FFI, `caps: [.Fs, .Stdio]` (font file loading via `font_raster`, stdio) | — |
 
@@ -29,8 +29,9 @@ See [docs/wiki/Port-Notes.md](docs/wiki/Port-Notes.md) for exactly where pillowc
 
 - **canvas**: `fill`, `circle`, `ellipse`, `rounded_rectangle`, `rect_stroke`, `line`, `crop`, `flip_h`/`flip_v`
 - **ops**: `alpha_over` compositing, `resize`/`thumbnail` with `ResizeMethod` (`Nearest`/`Bilinear`/`Bicubic`), `rotate` with fill color
-- **filters**: `grayscale`, `invert`, `box_blur`, `autocontrast`, `equalize`
-- **text**: `draw_text`, `measure_text` via `font_raster` font faces
+- **filters**: `grayscale`, `invert`, `box_blur`, `gaussian_blur`, `autocontrast`, `equalize`
+- **modes**: `convert` (Rgba/Rgb/L), `split`/`putalpha`/`with_alpha` channel-plane helpers
+- **text**: `draw_text`, `measure_text`, `textbbox` via `font_raster` font faces
 
 ## Tests
 
