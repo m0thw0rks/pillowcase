@@ -39,6 +39,14 @@ See [docs/wiki/Port-Notes.md](docs/wiki/Port-Notes.md) for exactly where pillowc
 blood check && blood test   # no network
 ```
 
+## Toolchain
+
+Tracks the latest released Blood toolchain — never pinned to an older tag.
+Currently on `v0.0.26` (docs pass: `releases/v0.0.25.md` + `releases/v0.0.26.md` + `api-diff.txt`; the only
+first-party API changes touching our deps are additive `image` TGA/TIFF/`Image16`/16-bit PNG support — no pillowcase
+breakage, `blood rewrite --to 0.0.26 --from 0.0.25` is a no-op). To upgrade: `blood toolchain install <ver>`,
+then `blood pkg update` (the lock re-pins `ref: refs/tags/v<x>` for the `.Blood` deps), then `blood check && blood test`.
+
 Test fixtures are pixel-exact values derived by replicating the implementation's
 integer math (Q16.16, truncating/floor division, round-half-up). When the math
 changes, regenerate the fixture values with:
