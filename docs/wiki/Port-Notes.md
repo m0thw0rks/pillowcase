@@ -23,6 +23,13 @@ Where pillowcase matches Pillow semantics, and where it deliberately differs.
   shifts. Interpolation lands within 1 u8 on edge pixels; interiors match
   exactly for most cases. Pixel-exact test fixtures document the expected
   values.
+- **Bicubic resize** — the same Keys kernel as Pillow's BICUBIC, in Q16.16
+  fixed point with clamped edge sampling and a per-channel 0..255 clamp after
+  the convolution (Pillow's `clip_8`). On opaque sources results land within
+  1 u8 of Pillow. Pillow premultiplies alpha while resampling RGBA, so on
+  semi-transparent sources its colour channels fade with alpha where ours
+  stay straight; the alpha edge of such a resize therefore differs by more
+  than 1 u8. The parity fixture `resize_bicubic.png` exercises exactly this.
 - **Arbitrary-angle rotate** — always expands the bounds
   (Pillow: `expand=True` only). Specifying `degrees` vs Pillow's angle
   direction: pillowcase rotates **counter-clockwise** (like Pillow).

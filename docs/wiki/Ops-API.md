@@ -5,7 +5,7 @@ Whole-image resampling and vector ops in Q16.16 fixed point with round-half-up.
 ## resize
 
 ```blood
-pub enum ResizeMethod { Nearest, Bilinear }
+pub enum ResizeMethod { Nearest, Bilinear, Bicubic }
 
 pub fn resize(source: view image.Image, w: u32, h: u32, method: ResizeMethod) -> image.Image
 ```
@@ -16,6 +16,12 @@ Resample to exactly `w`×`h`.
 - `Bilinear` — 2×2 weighted interpolation in fixed point, with clamped edge
   sampling. Closest practical analogue of Pillow's BILINEAR without FFI; see
   [Port Notes](Port-Notes) for the exact-difference on edge pixels.
+- `Bicubic` — 4×4 Keys convolution kernel (a = -0.5, the same kernel as
+  Pillow's BICUBIC) in Q16.16 fixed point with clamped edge sampling. Each
+  channel is clamped to 0..255 after the convolution (Pillow's `clip_8`).
+  On opaque sources results land within 1 u8 of Pillow; semi-transparent
+  sources differ more because RGBA is resampled straight, not premultiplied
+  (see [Port Notes](Port-Notes)).
 
 ## rotate
 
