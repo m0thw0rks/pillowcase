@@ -216,3 +216,77 @@ pub fn transpose(source: view image.Image) -> image.Image {
     }
     dst
 }
+
+/// Filled ellipse inscribed in the bounding box (x, y)-(x+ew, y+eh) —
+/// Pillow `draw.ellipse` bounds-box form (gap-doc ask 4). Interior test is an
+/// integer distance check in doubled pixel-center space (same family as
+/// `circle`): inside iff dx2^2*ry2^2 + dy2^2*rx2^2 <= (rx2*ry2)^2, where
+/// centers/radii are doubled so half-integer centers stay exact. 1-wide or
+/// 1-tall boxes draw the full column/row (degenerate line). Bounds-clipped,
+/// replaces pixels (Pillow draw default).
+pub fn ellipse(mut px: [u8], w: u32, h: u32, x: u32, y: u32, ew: u32, eh: u32, color: u32) {
+    if ew == 0 || eh == 0 || x >= w || y >= h { return }
+    if ew == 1 { fill(mut px, w, h, x, y, 1, eh, color); return }
+    if eh == 1 { fill(mut px, w, h, x, y, ew, 1, color); return }
+    let xe = if x + ew > w { w } else { x + ew }
+    let ye = if y + eh > h { h } else { y + eh }
+    let cx2 = x.to_i64() * 2 + ew.to_i64() - 1
+    let cy2 = y.to_i64() * 2 + eh.to_i64() - 1
+    let rx2 = ew.to_i64() - 1
+    let ry2 = eh.to_i64() - 1
+    let limit = rx2 * rx2 * ry2 * ry2
+    let yy = y
+    while yy < ye {
+        let dy2 = yy.to_i64() * 2 - cy2
+        let row_term = dy2 * dy2 * rx2 * rx2
+        let xx = x
+        while xx < xe {
+            let dx2 = xx.to_i64() * 2 - cx2
+            if dx2 * dx2 * ry2 * ry2 + row_term <= limit {
+                put_pixel(mut px, w, xx, yy, color)
+            }
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+}
+
+/// Filled rounded rectangle — Pillow `draw.rounded_rectangle(xy, radius,
+/// fill)` bounds-box form (gap-doc ask 3): body rect with quarter-disc
+/// corners of `radius` clamped to min(rw, rh)/2, corner discs computed in the
+/// same doubled pixel-center space as `ellipse`. radius 0 reduces to `fill`.
+/// Bounds-clipped, replaces pixels (Pillow draw default).
+pub fn rounded_rectangle(mut px: [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, rh: u32, radius: u32, color: u32) {
+    if rw == 0 || rh == 0 || x >= w || y >= h { return }
+    let cap = if rw < rh { rw / 2 } else { rh / 2 }
+    let rad = if radius > cap { cap } else { radius }
+    if rad == 0 { fill(mut px, w, h, x, y, rw, rh, color); return }
+    let xe = if x + rw > w { w } else { x + rw }
+    let ye = if y + rh > h { h } else { y + rh }
+    let r2v = rad.to_i64() * 2 - 1
+    let r2sq = r2v * r2v
+    let cx2_l = (x.to_i64() + rad.to_i64()) * 2 - 1
+    let cx2_r = (x.to_i64() + rw.to_i64() - rad.to_i64()) * 2 - 1
+    let cy2_t = (y.to_i64() + rad.to_i64()) * 2 - 1
+    let cy2_b = (y.to_i64() + rh.to_i64() - rad.to_i64()) * 2 - 1
+    let yy = y
+    while yy < ye {
+        let in_vband = yy >= y + rad && yy < y + rh - rad
+        let xx = x
+        while xx < xe {
+            let in_hband = xx >= x + rad && xx < x + rw - rad
+            let inside = if in_hband || in_vband {
+                true
+            } else {
+                let ccx2 = if xx < x + rad { cx2_l } else { cx2_r }
+                let ccy2 = if yy < y + rad { cy2_t } else { cy2_b }
+                let dx2 = xx.to_i64() * 2 - ccx2
+                let dy2 = yy.to_i64() * 2 - ccy2
+                dx2 * dx2 + dy2 * dy2 <= r2sq
+            }
+            if inside { put_pixel(mut px, w, xx, yy, color) }
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+}

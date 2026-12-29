@@ -154,3 +154,72 @@ test "transpose of rectangular image swaps dims" {
     assert pixel_of(t, 1, 1) == 0xf00000ff
     assert pixel_of(t, 1, 2) == 0x100000ff
 }
+
+test "ellipse 7x5 box covers 19 pixels" {
+    let img = new_image(9, 9)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    ellipse(mut px, 9, 9, 0, 0, 7, 5, 0xffffffff)
+    // doubled-space distance check: rows y=0..4 cover 1+5+7+5+1
+    assert count_alpha(img) == 19
+    assert pixel_of(img, 0, 0) == 0
+    assert pixel_of(img, 3, 0) == 0xffffffff
+    assert pixel_of(img, 0, 2) == 0xffffffff
+    assert pixel_of(img, 0, 1) == 0
+    assert pixel_of(img, 1, 1) == 0xffffffff
+    assert pixel_of(img, 6, 4) == 0
+}
+
+test "ellipse degenerates and clips" {
+    let img = new_image(5, 6)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    ellipse(mut px, 5, 6, 2, 1, 1, 4, 0xffffffff)
+    // 1-wide box -> full column line
+    assert count_alpha(img) == 4
+    let img2 = new_image(9, 9)
+    let px2 = img2.pixels.slice_mut(0, img2.pixels.len())
+    ellipse(mut px2, 9, 9, 6, 6, 5, 5, 0xffffffff)
+    // 5x5 box at (6,6) clipped to 3x3: covers 1+2+3
+    assert count_alpha(img2) == 6
+    assert pixel_of(img2, 8, 6) == 0xffffffff
+    assert pixel_of(img2, 6, 8) == 0xffffffff
+}
+
+test "rounded_rectangle radius 2 cuts 12 corner cells" {
+    let img = new_image(9, 9)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    rounded_rectangle(mut px, 9, 9, 1, 1, 7, 7, 2, 0xffffffff)
+    // 7x7 = 49 body+corners; each 2x2 corner square loses 3 cells -> 49-12
+    assert count_alpha(img) == 37
+    assert pixel_of(img, 1, 1) == 0
+    assert pixel_of(img, 2, 1) == 0
+    assert pixel_of(img, 1, 2) == 0
+    assert pixel_of(img, 2, 2) == 0xffffffff
+    assert pixel_of(img, 6, 2) == 0xffffffff
+    assert pixel_of(img, 7, 2) == 0
+    assert pixel_of(img, 3, 1) == 0xffffffff
+    assert pixel_of(img, 1, 3) == 0xffffffff
+    assert pixel_of(img, 7, 7) == 0
+}
+
+test "rounded_rectangle clamps radius and radius 0 is fill" {
+    let img = new_image(9, 9)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    rounded_rectangle(mut px, 9, 9, 1, 1, 7, 7, 10, 0xffffffff)
+    // radius clamps to min(7,7)/2 = 3; far corner is outside the r=3 disc
+    assert pixel_of(img, 1, 1) == 0
+    assert pixel_of(img, 2, 2) == 0xffffffff
+    let img2 = new_image(5, 5)
+    let px2 = img2.pixels.slice_mut(0, img2.pixels.len())
+    rounded_rectangle(mut px2, 5, 5, 2, 2, 3, 3, 0, 0xffffffff)
+    assert count_alpha(img2) == 9
+}
+
+test "rounded_rectangle clips to canvas bounds" {
+    let img = new_image(9, 9)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    rounded_rectangle(mut px, 9, 9, 7, 7, 4, 4, 1, 0xffffffff)
+    // visible 2x2 at (7,7)-(8,8); r=1 disc excludes only corner cell (7,7)
+    assert count_alpha(img) == 3
+    assert pixel_of(img, 7, 7) == 0
+    assert pixel_of(img, 8, 8) == 0xffffffff
+}
