@@ -1,6 +1,7 @@
 Package {
     name: "pillowcase",
     version: "0.1.0",
+    toolchain: "0.0.26",
     src: ".",
     caps: [.Fs, .Stdio],
     deps: [
