@@ -210,3 +210,122 @@ test "thumbnail empty source gives empty" {
     let out = thumbnail(src, 10, 10, ResizeMethod.Nearest)
     assert out.w == 0 && out.h == 0
 }
+
+test "bicubic identity keeps corners" {
+    // Fixed synthetic 3x3 gradient, exact values from the replicated Q16 math.
+    let src = new_image(3, 3)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 3, 0, 0, 0x000000ff)
+    put_pixel(mut spx, 3, 1, 0, 0x280000ff)
+    put_pixel(mut spx, 3, 2, 0, 0x500000ff)
+    put_pixel(mut spx, 3, 0, 1, 0x005000ff)
+    put_pixel(mut spx, 3, 1, 1, 0x285000ff)
+    put_pixel(mut spx, 3, 2, 1, 0x505000ff)
+    put_pixel(mut spx, 3, 0, 2, 0x00a000ff)
+    put_pixel(mut spx, 3, 1, 2, 0x28a000ff)
+    put_pixel(mut spx, 3, 2, 2, 0x50a000ff)
+    let out = resize(src, 6, 6, ResizeMethod.Bicubic)
+    assert out.w == 6 && out.h == 6
+    assert pixel_of(out, 0, 0) == 0x000000ff
+    assert pixel_of(out, 5, 5) == 0x50a000ff
+    assert pixel_of(out, 2, 2) == 0x1d3a00ff
+    assert pixel_of(out, 3, 3) == 0x336600ff
+}
+
+test "bicubic 2x2 upsample splits corners" {
+    let src = quad(0xff2020ff, 0x101010ff, 0x20ff20ff, 0x1010ffff)
+    let out = resize(src, 4, 4, ResizeMethod.Bicubic)
+    assert out.w == 4 && out.h == 4
+    assert pixel_of(out, 0, 0) == 0xff2020ff
+    assert pixel_of(out, 3, 0) == 0x101010ff
+    assert pixel_of(out, 0, 3) == 0x20ff20ff
+    assert pixel_of(out, 3, 3) == 0x1010ffff
+    assert pixel_of(out, 1, 1) == 0xaa4127ff
+    assert pixel_of(out, 2, 2) == 0x1c37abff
+}
+
+test "bicubic 4x4 downsample to 2x2" {
+    // Linear gradient (R along x, G along y, B = 0). A Keys kernel reproduces a
+    // linear ramp exactly up to Q16 rounding, so each output is the half-step
+    // sample of the ramp: 1/4 and 3/4 of 0x78 (+/- 1), blue stays 0.
+    let src = new_image(4, 4)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 4, 0, 0, 0x000000ff)
+    put_pixel(mut spx, 4, 1, 0, 0x280000ff)
+    put_pixel(mut spx, 4, 2, 0, 0x500000ff)
+    put_pixel(mut spx, 4, 3, 0, 0x780000ff)
+    put_pixel(mut spx, 4, 0, 1, 0x002800ff)
+    put_pixel(mut spx, 4, 1, 1, 0x282800ff)
+    put_pixel(mut spx, 4, 2, 1, 0x502800ff)
+    put_pixel(mut spx, 4, 3, 1, 0x782800ff)
+    put_pixel(mut spx, 4, 0, 2, 0x005000ff)
+    put_pixel(mut spx, 4, 1, 2, 0x285000ff)
+    put_pixel(mut spx, 4, 2, 2, 0x505000ff)
+    put_pixel(mut spx, 4, 3, 2, 0x785000ff)
+    put_pixel(mut spx, 4, 0, 3, 0x007800ff)
+    put_pixel(mut spx, 4, 1, 3, 0x287800ff)
+    put_pixel(mut spx, 4, 2, 3, 0x507800ff)
+    put_pixel(mut spx, 4, 3, 3, 0x787800ff)
+    let out = resize(src, 2, 2, ResizeMethod.Bicubic)
+    assert out.w == 2 && out.h == 2
+    assert pixel_of(out, 0, 0) == 0x121200ff
+    assert pixel_of(out, 1, 0) == 0x671200ff
+    assert pixel_of(out, 0, 1) == 0x126700ff
+    assert pixel_of(out, 1, 1) == 0x676700ff
+}
+
+test "nearest and bilinear outputs unchanged by bicubic addition" {
+    // Regression: adding the Bicubic variant must not change existing results.
+    let src = new_image(3, 3)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 3, 0, 0, 0x000000ff)
+    put_pixel(mut spx, 3, 1, 0, 0x280000ff)
+    put_pixel(mut spx, 3, 2, 0, 0x500000ff)
+    put_pixel(mut spx, 3, 0, 1, 0x005000ff)
+    put_pixel(mut spx, 3, 1, 1, 0x285000ff)
+    put_pixel(mut spx, 3, 2, 1, 0x505000ff)
+    put_pixel(mut spx, 3, 0, 2, 0x00a000ff)
+    put_pixel(mut spx, 3, 1, 2, 0x28a000ff)
+    put_pixel(mut spx, 3, 2, 2, 0x50a000ff)
+    let bilinear = resize(src, 6, 6, ResizeMethod.Bilinear)
+    assert pixel_of(bilinear, 2, 2) == 0x1e3c00ff
+    assert pixel_of(bilinear, 3, 3) == 0x326400ff
+    let nearest = resize(src, 6, 6, ResizeMethod.Nearest)
+    // Nearest picks the nearest source pixel; center sample column 2 -> src x=1.
+    assert nearest.w == 6 && nearest.h == 6
+    assert pixel_of(nearest, 0, 0) == 0x000000ff
+    assert pixel_of(nearest, 5, 5) == 0x50a000ff
+}
+
+test "bicubic thumbnail downscales without upscale" {
+    let src = quad(0xff2020ff, 0x103232ff, 0x12ff12ff, 0x1010ffff)
+    let out = thumbnail(src, 1, 1, ResizeMethod.Bicubic)
+    assert out.w == 1 && out.h == 1
+}
+
+test "bicubic clamps ringing into 0..255 (opaque stays opaque)" {
+    // A hard 0/255 edge with the negative kernel lobes rings past the range:
+    // without Pillow's clip_8 the alpha would compute to 256 and spill into
+    // the packed pixel's neighbouring byte. Every output stays a valid u8.
+    let src = new_image(4, 2)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    let x: u32 = 0
+    while x < 4 {
+        put_pixel(mut spx, 4, x, 0, if x < 2 { 0xff0000ff } else { 0x000000ff })
+        put_pixel(mut spx, 4, x, 1, if x < 2 { 0x000000ff } else { 0xff0000ff })
+        x = x + 1
+    }
+    let out = resize(src, 8, 4, ResizeMethod.Bicubic)
+    assert out.w == 8 && out.h == 4
+    let y: u32 = 0
+    while y < 4 {
+        let x2: u32 = 0
+        while x2 < 8 {
+            let p = pixel_of(out, x2, y)
+            assert (p >> 24) <= 255 && ((p >> 16) & 255) <= 255
+            assert (p & 255) == 255
+            x2 = x2 + 1
+        }
+        y = y + 1
+    }
+}

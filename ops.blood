@@ -4,7 +4,7 @@
 namespace pillowcase
 
 /// Resample filter for `resize`.
-pub enum ResizeMethod { Nearest, Bilinear }
+pub enum ResizeMethod { Nearest, Bilinear, Bicubic }
 
 /// Floor division for negative-aware fixed point (Blood `/` truncates).
 priv fn floor_div(a: i64, b: i64) -> i64 {
@@ -68,6 +68,99 @@ priv fn bilinear_at(source: view image.Image, u: i64, v: i64) -> u32 {
     blend4(pixel_of(source, x0, y0), pixel_of(source, x1, y0), pixel_of(source, x0, y1), pixel_of(source, x1, y1), wx, wy)
 }
 
+
+/// Keys cubic convolution kernel, parameterized as Pillow's BICUBIC (a = -0.5,
+/// Catmull-Rom). |t| is the absolute distance from the tap anchor; |t| >= 2 -> 0.
+/// Computed in f64 then quantized to Q16 for deterministic fixed-point accumulation.
+/// For 1 <= |t| < 2 the Keys form is `a*t^3 - 5a*t^2 + 8a*t - 4a`, which is 0 at
+/// both |t| = 1 and |t| = 2; weights sum to exactly 1 at every sample phase.
+priv fn keys_weight(t_abs: f64) -> i64 {
+    let a = -0.5
+    let t2 = t_abs * t_abs
+    let t3 = t2 * t_abs
+    let w = if t_abs < 1.0 {
+        (a + 2.0) * t3 - (a + 3.0) * t2 + 1.0
+    } else if t_abs < 2.0 {
+        a * t3 - 5.0 * a * t2 + 8.0 * a * t_abs - 4.0 * a
+    } else {
+        0.0
+    }
+    to_q16(w)
+}
+
+/// Bicubic sample in pixel-center space, same continuous coordinate frame as
+/// `bilinear_at`. 4x4 source neighborhood, Keys kernel a = -0.5 (Pillow's
+/// BICUBIC). Taps outside the source are clamped to the border (same edge
+/// behavior as bilinear_at). The kernel has negative lobes, so a channel can
+/// ring past 0..255 at an edge; like Pillow's `clip_8`, each channel is clamped
+/// to 0..255 after the convolution (without this a value of 256 would spill
+/// into the neighbouring byte of the packed pixel). Fixed-point divergence vs
+/// Pillow: weights quantized to Q16.16 and channels accumulated in integer
+/// math, so results may differ by 1/255 vs Pillow's float path, and RGBA is
+/// resampled straight (not premultiplied) so semi-transparent sources differ
+/// where Pillow premultiplies.
+priv fn bicubic_at(source: view image.Image, u: i64, v: i64) -> u32 {
+    let max_u = (source.w.to_i64() - 1) * 65536
+    let max_v = (source.h.to_i64() - 1) * 65536
+    let uc = if u < 0 { 0 } else if u > max_u { max_u } else { u }
+    let vc = if v < 0 { 0 } else if v > max_v { max_v } else { v }
+    let cx = uc.to_f64() / 65536.0
+    let cy = vc.to_f64() / 65536.0
+    // Taps at x0..x0+3 with x0 possibly -1: track integer indices via i64 math.
+    let ix0: i64 = cx.trunc().to_i64() - 1
+    let iy0: i64 = cy.trunc().to_i64() - 1
+    let wx = [0i64; 4]
+    let wy = [0i64; 4]
+    let Xi = [0u32; 4]
+    let Yi = [0u32; 4]
+    let i: u32 = 0
+    while i < 4 {
+        let jx = ix0 + i.to_i64()
+        let t = cx - jx.to_f64()
+        let ta = if t < 0.0 { 0.0 - t } else { t }
+        wx[i] = keys_weight(ta)
+        Xi[i] = if jx < 0 { 0 } else if jx >= source.w.to_i64() { source.w - 1 } else { jx.to_u32() }
+        let jy = iy0 + i.to_i64()
+        let ty = cy - jy.to_f64()
+        let tay = if ty < 0.0 { 0.0 - ty } else { ty }
+        wy[i] = keys_weight(tay)
+        Yi[i] = if jy < 0 { 0 } else if jy >= source.h.to_i64() { source.h - 1 } else { jy.to_u32() }
+        i = i + 1
+    }
+    // 16-tap separable accumulation, weights in Q16, per channel rounded half up.
+    let r_num = 0i64
+    let g_num = 0i64
+    let b_num = 0i64
+    let a_num = 0i64
+    let w_sum = 0i64
+    i = 0
+    while i < 4 {
+        let j: u32 = 0
+        while j < 4 {
+            let w = wx[i] * wy[j]
+            let px = pixel_of(source, Xi[i], Yi[j])
+            r_num = r_num + w * ((px >> 24) & 255).to_i64()
+            g_num = g_num + w * ((px >> 16) & 255).to_i64()
+            b_num = b_num + w * ((px >> 8) & 255).to_i64()
+            a_num = a_num + w * (px & 255).to_i64()
+            w_sum = w_sum + w
+            j = j + 1
+        }
+        i = i + 1
+    }
+    let r = clamp8((r_num * 2 + w_sum) / (w_sum * 2))
+    let g = clamp8((g_num * 2 + w_sum) / (w_sum * 2))
+    let b = clamp8((b_num * 2 + w_sum) / (w_sum * 2))
+    let a = clamp8((a_num * 2 + w_sum) / (w_sum * 2))
+    (r << 24) | (g << 16) | (b << 8) | a
+}
+
+/// Clamp a resampled channel to 0..255 (Pillow's `clip_8`): negative kernel
+/// lobes can ring a channel past its range.
+priv fn clamp8(v: i64) -> u32 {
+    if v < 0 { 0 } else if v > 255 { 255 } else { v.to_u32() }
+}
+
 /// Nearest-neighbor sample in PIL center-mapping continuous space.
 priv fn pick_nearest(source: view image.Image, u_cont: i64, v_cont: i64) -> u32 {
     pixel_of(source, clamp_index(source.w, u_cont), clamp_index(source.h, v_cont))
@@ -79,6 +172,7 @@ priv fn pick_nearest(source: view image.Image, u_cont: i64, v_cont: i64) -> u32 
 pub fn resize(source: view image.Image, w: u32, h: u32, method: ResizeMethod) -> image.Image {
     if w == 0 || h == 0 || source.w == 0 || source.h == 0 { return new_image(0, 0) }
     let bilinear = match method { ResizeMethod.Bilinear => true, _ => false }
+    let bicubic = match method { ResizeMethod.Bicubic => true, _ => false }
     let dst = new_image(w, h)
     let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
     let sx_scale = (source.w.to_i64() * 65536 + w.to_i64() / 2) / w.to_i64()
@@ -91,6 +185,8 @@ pub fn resize(source: view image.Image, w: u32, h: u32, method: ResizeMethod) ->
             let u_cont = ((dx.to_i64() * 2 + 1) * sx_scale) / 2
             let c = if bilinear {
                 bilinear_at(source, u_cont - 32768, v_cont - 32768)
+            } else if bicubic {
+                bicubic_at(source, u_cont - 32768, v_cont - 32768)
             } else {
                 pick_nearest(source, u_cont, v_cont)
             }
