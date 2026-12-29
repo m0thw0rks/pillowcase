@@ -7,3 +7,8 @@
 *.o
 *.obj
 parity/out/
+
+# python fixture tooling
+__pycache__/
+*.pyc
+fixtures/generated/
