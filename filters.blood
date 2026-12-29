@@ -311,3 +311,127 @@ pub fn equalize(source: view image.Image) -> image.Image {
     }
     dst
 }
+
+/// exp(-x) for x in [0, 2] via Taylor series (24 terms; |residual| < 3e-17 at
+/// x=2, pure f64 so deterministic). Gaussian kernel exponents stay in range
+/// because sigma = radius/2 keeps 2*k^2/r^2 <= 2 for |k| <= radius.
+priv fn exp_neg(x: f64) -> f64 {
+    let term = 1.0
+    let sum = 1.0
+    let n: u32 = 1
+    while n <= 24 {
+        term = term * (0.0 - x) / n.to_f64()
+        sum = sum + term
+        n = n + 1
+    }
+    sum
+}
+
+/// Gaussian kernel taps for `radius` as Q16 weights (2*radius+1 taps,
+/// sigma = radius/2, truncated at +-radius, f64 weights quantized then
+/// renormalized so the tap sum is exactly 65536 -> flat images stay flat).
+/// radius 0 -> [65536].
+priv fn gaussian_kernel(radius: u32) -> Vec<i64> {
+    if radius == 0 { return Vec.filled(1, 65536) }
+    let r = radius.to_i64()
+    let taps = (r * 2 + 1).to_u64()
+    let r2 = r.to_f64() * r.to_f64()
+    let ws: Vec<f64> = Vec.filled(taps, 0.0)
+    let ksum = 0.0
+    let k: i64 = 0
+    while k <= r * 2 {
+        let off = k - r
+        let w = exp_neg(2.0 * (off.to_f64() * off.to_f64()) / r2)
+        ws[k.to_u64()] = w
+        ksum = ksum + w
+        k = k + 1
+    }
+    let out: Vec<i64> = Vec.filled(taps, 0)
+    let j: i64 = 0
+    let qsum: i64 = 0
+    while j <= r * 2 {
+        let q = (ws[j.to_u64()] * 65536.0 / ksum + 0.5).to_i64()
+        out[j.to_u64()] = q
+        qsum = qsum + q
+        j = j + 1
+    }
+    out[r.to_u64()] = out[r.to_u64()] + 65536 - qsum
+    move out
+}
+
+/// True separable Gaussian blur (gap-doc ask 2): two weighted passes with
+/// the Q16 kernel, edge clamping (clamped index re-added), round-half-up.
+/// Pillow's own GaussianBlur is a 3-box-blur approximation, so exact
+/// golden-image parity is not claimed; this is the continuous-kernel form the
+/// quality-sensitive renders need. radius 0 -> exact identity.
+pub fn gaussian_blur(source: view image.Image, radius: u32) -> image.Image {
+    if source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    if radius == 0 { return copy(source) }
+    let ker = gaussian_kernel(radius)
+    let r = radius.to_i64()
+    // Horizontal pass into an intermediate buffer.
+    let tmp = new_image(source.w, source.h)
+    let tmp_px = tmp.pixels.slice_mut(0, tmp.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            let acc_r: i64 = 0
+            let acc_g: i64 = 0
+            let acc_b: i64 = 0
+            let acc_a: i64 = 0
+            let k: i64 = 0 - r
+            while k <= r {
+                let kx = x.to_i64() + k
+                let kc = if kx < 0 { 0 } else if kx >= source.w.to_i64() { source.w.to_i64() - 1 } else { kx }
+                let wv = ker[(k + r).to_u64()]
+                let p = pixel_of(source, kc.to_u32(), y)
+                acc_r = acc_r + wv * ((p >> 24) & 255).to_i64()
+                acc_g = acc_g + wv * ((p >> 16) & 255).to_i64()
+                acc_b = acc_b + wv * ((p >> 8) & 255).to_i64()
+                acc_a = acc_a + wv * (p & 255).to_i64()
+                k = k + 1
+            }
+            let r_px = ((acc_r + 32768) / 65536).to_u32()
+            let g_px = ((acc_g + 32768) / 65536).to_u32()
+            let b_px = ((acc_b + 32768) / 65536).to_u32()
+            let a_px = ((acc_a + 32768) / 65536).to_u32()
+            put_pixel(mut tmp_px, source.w, x, y, (r_px << 24) | (g_px << 16) | (b_px << 8) | a_px)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    // Vertical pass -> output.
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let dy: u32 = 0
+    while dy < source.h {
+        let dx: u32 = 0
+        while dx < source.w {
+            let acc_r: i64 = 0
+            let acc_g: i64 = 0
+            let acc_b: i64 = 0
+            let acc_a: i64 = 0
+            let k: i64 = 0 - r
+            while k <= r {
+                let ky = dy.to_i64() + k
+                let kc = if ky < 0 { 0 } else if ky >= source.h.to_i64() { source.h.to_i64() - 1 } else { ky }
+                let wv = ker[(k + r).to_u64()]
+                let p = pixel_of(tmp, dx, kc.to_u32())
+                acc_r = acc_r + wv * ((p >> 24) & 255).to_i64()
+                acc_g = acc_g + wv * ((p >> 16) & 255).to_i64()
+                acc_b = acc_b + wv * ((p >> 8) & 255).to_i64()
+                acc_a = acc_a + wv * (p & 255).to_i64()
+                k = k + 1
+            }
+            let r_px = ((acc_r + 32768) / 65536).to_u32()
+            let g_px = ((acc_g + 32768) / 65536).to_u32()
+            let b_px = ((acc_b + 32768) / 65536).to_u32()
+            let a_px = ((acc_a + 32768) / 65536).to_u32()
+            put_pixel(mut dst_px, source.w, dx, dy, (r_px << 24) | (g_px << 16) | (b_px << 8) | a_px)
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    dst
+}
