@@ -128,3 +128,71 @@ pub fn textbbox(
     }
     TextBBox { x0: min_x.to_i32(), y0: min_y.to_i32(), x1: max_x.to_i32(), y1: max_y.to_i32() }
 }
+
+/// Pillow draw.text(stroke_width, stroke_fill) equivalent (gap-doc ask 10,
+/// pil3 prof/salmon need it): dilate the rasterized glyph coverage by
+/// `stroke_width` pixels (circular, doubled pixel-center integer math like
+/// the canvas shapes), blend `stroke_fill` under it, then draw the fill on
+/// top. Pillow uses an outline stroker, so corner shapes differ slightly —
+/// deliberate documented difference. stroke_width 0 -> plain fill text.
+pub fn draw_text_stroked(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    mut cache: font_raster.GlyphCache,
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    x: i32,
+    y_baseline: i32,
+    text: str,
+    size_pt: f32,
+    fill: u32,
+    stroke_width: u32,
+    stroke_fill: u32,
+) {
+    if stroke_width > 0 {
+        // 1) rasterize the same text into a throwaway mask; its alpha byte
+        //    per pixel is the glyph coverage (source-over accumulation).
+        let mask = new_image(w, h)
+        let mask_px = mask.pixels.slice_mut(0, mask.pixels.len())
+        draw_text(mut mask_px, w, h, mut cache, fs, slot, x, y_baseline, text, size_pt, 0x000000ff)
+        // 2) circular dilation of the coverage (doubled-space radius test).
+        let r2 = stroke_width.to_i64() * 2
+        let area = w.to_u64() * h.to_u64()
+        let scov: Vec<u8> = Vec.filled(area, 0)
+        let y: u32 = 0
+        while y < h {
+            let x0: u32 = 0
+            while x0 < w {
+                let a = mask.pixels[(y.to_u64() * w.to_u64() + x0.to_u64()) * 4 + 3]
+                if a > 0 {
+                    let dy: i64 = 0 - stroke_width.to_i64()
+                    while dy <= stroke_width.to_i64() {
+                        let dx: i64 = 0 - stroke_width.to_i64()
+                        while dx <= stroke_width.to_i64() {
+                            let nx = x0.to_i64() + dx
+                            let ny = y.to_i64() + dy
+                            if nx >= 0 && ny >= 0 && nx < w.to_i64() && ny < h.to_i64()
+                                && (dx * 2) * (dx * 2) + (dy * 2) * (dy * 2) <= r2 * r2 {
+                                let o = ny.to_u64() * w.to_u64() + nx.to_u64()
+                                if scov[o] < a { scov[o] = a }
+                            }
+                            dx = dx + 1
+                        }
+                        dy = dy + 1
+                    }
+                }
+                x0 = x0 + 1
+            }
+            y = y + 1
+        }
+        // 3) blend the stroke under the fill.
+        let i: u64 = 0
+        while i < area {
+            let c = scov[i].to_u32()
+            if c > 0 { blend_cov(mut px, i * 4, stroke_fill, c) }
+            i = i + 1
+        }
+    }
+    draw_text(mut px, w, h, mut cache, fs, slot, x, y_baseline, text, size_pt, fill)
+}

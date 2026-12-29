@@ -117,3 +117,55 @@ test "textbbox empty string is the zero box" {
     assert bb.x1 == 0
     assert bb.y1 == 0
 }
+
+test "draw_text_stroked rings builtin 'A' pixel-exact at sw 1 size 10" {
+    // fill white under/to red stroke; pen (0,8): 'A' at (1,1)..(5,7).
+    // Cross-shaped (doubled-space disc radius 1) dilation of
+    // 0x0E,0x11,0x11,0x1F,0x11,0x11,0x11 gives the grid below.
+    // Code: 0 = transparent, 1 = red stroke, 2 = white fill.
+    let grid: [u32] = [
+        0u32, 0u32, 1u32, 1u32, 1u32, 0u32, 0u32, 0u32,
+        0u32, 1u32, 2u32, 2u32, 2u32, 1u32, 0u32, 0u32,
+        1u32, 2u32, 1u32, 1u32, 1u32, 2u32, 1u32, 0u32,
+        1u32, 2u32, 1u32, 1u32, 1u32, 2u32, 1u32, 0u32,
+        1u32, 2u32, 2u32, 2u32, 2u32, 2u32, 1u32, 0u32,
+        1u32, 2u32, 1u32, 1u32, 1u32, 2u32, 1u32, 0u32,
+        1u32, 2u32, 1u32, 0u32, 1u32, 2u32, 1u32, 0u32,
+        1u32, 2u32, 1u32, 0u32, 1u32, 2u32, 1u32, 0u32,
+        0u32, 1u32, 0u32, 0u32, 0u32, 1u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+    let fs = font_raster.FaceSet.new()
+    let cache = font_raster.GlyphCache.new()
+    let img = new_image(8, 10)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    draw_text_stroked(mut px, 8, 10, mut cache, fs, 0, 0, 8, "A", 10.0, 0xffffffff, 1, 0xff0000ff)
+    let row: u32 = 0
+    while row < 10 {
+        let col: u32 = 0
+        while col < 8 {
+            let want: u32 = 0x00000000
+            let code = grid[row.to_u64() * 8 + col.to_u64()]
+            if code == 1 { want = 0xff0000ff }
+            if code == 2 { want = 0xffffffff }
+            assert pixel_of(img, col, row) == want
+            col = col + 1
+        }
+        row = row + 1
+    }
+}
+
+test "draw_text_stroked sw 0 equals plain draw_text" {
+    let fs = font_raster.FaceSet.new()
+    let cache = font_raster.GlyphCache.new()
+    let a = new_image(12, 10)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap, 12, 10, mut cache, fs, 0, 1, 8, "HA", 10.0, 0x20c040ff)
+    let b = new_image(12, 10)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_text_stroked(mut bp, 12, 10, mut cache, fs, 0, 1, 8, "HA", 10.0, 0x20c040ff, 0, 0xff0000ff)
+    let i: u64 = 0
+    while i < 12 * 10 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}
