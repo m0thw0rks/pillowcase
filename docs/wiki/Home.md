@@ -8,7 +8,7 @@ with pixel-exact, integer-math behavior you can diff against expectations.
 
 ```toml
 // package.blood
-Dep { name: "pillowcase", source: .Git { url: "...", tag: "v0.1.0" }, caps: [] }
+Dep { name: "pillowcase", source: .Git { url: "https://github.com/m0thw0rks/pillowcase.git", tag: "v0.1.0" }, caps: [] }
 ```
 
 Then in your code:
