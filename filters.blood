@@ -435,3 +435,108 @@ pub fn gaussian_blur(source: view image.Image, radius: u32) -> image.Image {
     }
     dst
 }
+
+/// Image modes for convert() (gap-doc ask 8). pillowcase stores pixels as
+/// packed RGBA8 regardless of mode; convert maps Pillow .convert()
+/// semantics onto that single representation.
+pub enum Mode { Rgba, Rgb, L }
+
+/// Pillow .convert(mode) minimal surface: Rgba -> copy; Rgb -> drop alpha
+/// (force opaque, RGB preserved); L -> ITU-R 601-2 luminance plane
+/// (R=G=B=Y, alpha dropped). A channel plane ("L" image) in pillowcase is
+/// always the canonical R=G=B, opaque form produced here and by split().
+pub fn convert(source: view image.Image, mode: Mode) -> image.Image {
+    if source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            let p = pixel_of(source, x, y)
+            let np: u32 = p
+            if mode is .Rgb { np = p | 255 }
+            if mode is .L {
+                let y8 = (((p >> 24) & 255) * 299 + ((p >> 16) & 255) * 587 + ((p >> 8) & 255) * 114) / 1000
+                np = (y8 << 24) | (y8 << 16) | (y8 << 8) | 255
+            }
+            put_pixel(mut dst_px, source.w, x, y, np)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
+
+/// Pillow .split(): per-channel planes as four canonical "L" images
+/// (R=G=B=channel value, opaque) (gap-doc ask 7). merge() intentionally
+/// omitted — compose channels directly with pixel ops instead.
+pub fn split(source: view image.Image) -> (image.Image, image.Image, image.Image, image.Image) {
+    let r = new_image(source.w, source.h)
+    let g = new_image(source.w, source.h)
+    let b = new_image(source.w, source.h)
+    let a = new_image(source.w, source.h)
+    let rp = r.pixels.slice_mut(0, r.pixels.len())
+    let gp = g.pixels.slice_mut(0, g.pixels.len())
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            let p = pixel_of(source, x, y)
+            let rv = (p >> 24) & 255
+            put_pixel(mut rp, source.w, x, y, (rv << 24) | (rv << 16) | (rv << 8) | 255)
+            let gv = (p >> 16) & 255
+            put_pixel(mut gp, source.w, x, y, (gv << 24) | (gv << 16) | (gv << 8) | 255)
+            let bv = (p >> 8) & 255
+            put_pixel(mut bp, source.w, x, y, (bv << 24) | (bv << 16) | (bv << 8) | 255)
+            let av = p & 255
+            put_pixel(mut ap, source.w, x, y, (av << 24) | (av << 16) | (av << 8) | 255)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    (r, g, b, a)
+}
+
+/// Pillow .putalpha(mask): set each pixel's alpha byte from `mask`, a
+/// canonical "L" plane (its R byte is the value, gap-doc ask 6). Pixels
+/// outside mask bounds get alpha 0. Pillow requires equal sizes; pillowcase
+/// tolerates a smaller mask deterministically instead of erroring.
+pub fn putalpha(source: view image.Image, mask: view image.Image) -> image.Image {
+    if source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    let dst = copy(source)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            let av: u32 = 0
+            if x < mask.w && y < mask.h { av = (pixel_of(mask, x, y) >> 24) & 255 }
+            let p = pixel_of(source, x, y)
+            put_pixel(mut dst_px, source.w, x, y, (p & 0xffffff00) | av)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
+
+/// Pillow .putalpha(n): set every pixel's alpha byte to `a`.
+pub fn with_alpha(source: view image.Image, a: u32) -> image.Image {
+    if source.w == 0 || source.h == 0 { return new_image(0, 0) }
+    let dst = copy(source)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            let p = pixel_of(source, x, y)
+            put_pixel(mut dst_px, source.w, x, y, (p & 0xffffff00) | (a & 255))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
