@@ -75,3 +75,56 @@ pub fn draw_text(
 pub fn measure_text(fs: view font_raster.FaceSet, slot: u8, text: str, size_pt: f32) -> f32 {
     fs.measure_width(slot, text, size_pt)
 }
+
+/// Minimal ink bounding box of a rendered string, Pillow `draw.textbbox`
+/// equivalent. Coordinates share `draw_text`'s pen frame: x 0 at pen start,
+/// y 0 on the baseline — add your (x, y_baseline) draw origin to map the box
+/// onto the canvas. x1/y1 are exclusive (Pillow bbox convention).
+pub struct TextBBox {
+    pub x0: i32 = 0
+    pub y0: i32 = 0
+    pub x1: i32 = 0
+    pub y1: i32 = 0
+}
+
+/// Union of per-glyph ink boxes for `text` at `size_pt`, matching `draw_text`'s
+/// rasterization exactly (same shape + rounding + bearings). Empty text -> zero
+/// box. Pass the shared `GlyphCache` so measured text stays cheap to draw after.
+pub fn textbbox(
+    mut cache: font_raster.GlyphCache,
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    text: str,
+    size_pt: f32,
+) -> TextBBox {
+    let glyphs = fs.shape(slot, text, size_pt)
+    if glyphs.len() == 0 { return TextBBox { x0: 0, y0: 0, x1: 0, y1: 0 } }
+    let pen_x: f64 = 0.0
+    let min_x: i64 = 0
+    let min_y: i64 = 0
+    let max_x: i64 = 0
+    let max_y: i64 = 0
+    let i: u64 = 0
+    while i < glyphs.len() {
+        let g = glyphs[i]
+        let rg = font_raster.GlyphCache.rasterize(mut cache, fs, g.face_slot, g.gid, g.codepoint, size_pt)
+        let gx0 = (pen_x + g.x_offset.to_f64() + 0.5).trunc().to_i64() + rg.bearing_x.to_i64()
+        let gy0 = (g.y_offset.to_f64() + 0.5).trunc().to_i64() - rg.bearing_y.to_i64()
+        let gx1 = gx0 + rg.width.to_i64()
+        let gy1 = gy0 + rg.height.to_i64()
+        if i == 0 {
+            min_x = gx0
+            min_y = gy0
+            max_x = gx1
+            max_y = gy1
+        } else {
+            if gx0 < min_x { min_x = gx0 }
+            if gy0 < min_y { min_y = gy0 }
+            if gx1 > max_x { max_x = gx1 }
+            if gy1 > max_y { max_y = gy1 }
+        }
+        pen_x = pen_x + g.x_advance.to_f64()
+        i = i + 1
+    }
+    TextBBox { x0: min_x.to_i32(), y0: min_y.to_i32(), x1: max_x.to_i32(), y1: max_y.to_i32() }
+}
