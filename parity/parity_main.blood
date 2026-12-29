@@ -1,0 +1,292 @@
+/// pillowcase parity runner: executes the fixture pipelines from
+/// parity/make_fixtures.py through the pillowcase API, writes the outputs to
+/// parity/out/, and prints a per-case pixel diff report against the Pillow
+/// reference in parity/fixtures/.
+///
+/// Run from the package root (needs the .Fs cap the package already has):
+///   blood run parity/parity_main.blood -- [FIXTURES_DIR] [OUT_DIR]
+/// Exit status: 0 when every case is bit-exact, 1 otherwise, 2 on a harness
+/// error (missing fixture, decode failure).
+namespace pillowcase
+
+
+const FILL: u32 = 0x00000000
+
+/// Load a PNG from disk as a straight RGBA8 image.
+priv fn load_png(path: str) -> image.Image needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let bytes = std.sys.Fs.read(path)?
+    image.decode(bytes, image.Caps.default())?
+}
+
+/// Encode as PNG and write to disk.
+priv fn save_png(img: view image.Image, path: str) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    std.sys.Fs.write(path, image.png_encode(img)?)?
+}
+
+/// Build the same 6x5 overlay make_fixtures.py uses.
+priv fn overlay() -> image.Image {
+    let ov = new_image(6, 5)
+    let px = ov.pixels.slice_mut(0, ov.pixels.len())
+    let y: u32 = 0
+    while y < 5 {
+        let x: u32 = 0
+        while x < 6 {
+            let g = 30 + y * 40
+            fill(mut px, 6, 5, x, y, 1, 1, (200u32 << 24) | (g << 16) | (90u32 << 8) | 255)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    ov
+}
+
+/// Pillow `paste(im, box)` without a mask: straight copy of the source
+/// pixels (including alpha) onto the destination's pixel slice.
+priv fn paste_clear(mut dst_px: [u8], dst_w: u32, dst_h: u32, src: view image.Image, dx: i32, dy: i32) {
+    let w = dst_w
+    let px = dst_px
+    let sy: u32 = 0
+    while sy < src.h {
+        let ty = dy + sy.to_i32()
+        if ty >= 0 && (ty.to_u32()) < dst_h {
+            let sx: u32 = 0
+            while sx < src.w {
+                let tx = dx + sx.to_i32()
+                if tx >= 0 && (tx.to_u32()) < w {
+                    let c = pixel_of(src, sx, sy)
+                    put_px(mut px, w, tx.to_u32(), ty.to_u32(), c)
+                }
+            sx = sx + 1
+            }
+        }
+        sy = sy + 1
+    }
+}
+
+priv fn put_px(mut px: [u8], w: u32, x: u32, y: u32, c: u32) {
+    let off = (y.to_u64() * w.to_u64() + x.to_u64()) * 4
+    px[off] = (c >> 24).to_u8()
+    px[off + 1] = ((c >> 16) & 255).to_u8()
+    px[off + 2] = ((c >> 8) & 255).to_u8()
+    px[off + 3] = (c & 255).to_u8()
+}
+
+/// Diff stats for one case.
+struct Diff {
+    w: u32,
+    h: u32,
+    actual_w: u32,
+    actual_h: u32,
+    pixels: u64,
+    exact: bool,          // dims equal and every channel equal
+    size_mismatch: bool,
+    differing: u64,       // pixels with any channel delta != 0
+    max_delta: u32,        // largest single-channel abs delta
+    sum_delta: u64,        // sum of abs deltas over all channels
+    channels: u64,         // channels compared (pixels * 4)
+}
+
+/// Compare two straight RGBA8 images channel-by-channel.
+priv fn diff(expected: view image.Image, actual: view image.Image) -> Diff {
+    let d = Diff {
+        w: expected.w, h: expected.h, actual_w: actual.w, actual_h: actual.h, pixels: 0, exact: false,
+        size_mismatch: expected.w != actual.w || expected.h != actual.h,
+        differing: 0, max_delta: 0, sum_delta: 0, channels: 0,
+    }
+    if d.size_mismatch { return d }
+    let n = expected.pixels.len()
+    if actual.pixels.len() != n { d.size_mismatch = true; return d }
+    d.pixels = n / 4
+    d.channels = n
+    let i: u64 = 0
+    let bad_px = false
+    let px_base: u64 = 0
+    while i < n {
+        let a = expected.pixels[i].to_u32()
+        let b = actual.pixels[i].to_u32()
+        let delta = if a > b { a - b } else { b - a }
+        if delta != 0 {
+            d.sum_delta = d.sum_delta + delta.to_u64()
+            if delta > d.max_delta { d.max_delta = delta }
+            bad_px = true
+        }
+        if (i % 4) == 3 {
+            if bad_px { d.differing = d.differing + 1 }
+            bad_px = false
+        }
+        i = i + 1
+    }
+    d.exact = d.differing == 0
+    d
+}
+
+/// Describe one diff as one report line.
+priv fn report_line(name: view str, d: view Diff) -> str {
+    let s = ""
+    s.push(name)
+    s.push(": ")
+    if d.size_mismatch {
+        s.push("SIZE expected ")
+        s.push_u64(d.w.to_u64())
+        s.push("x")
+        s.push_u64(d.h.to_u64())
+        s.push(" got ")
+        s.push_u64(d.actual_w.to_u64())
+        s.push("x")
+        s.push_u64(d.actual_h.to_u64())
+        return s
+    }
+    if d.exact {
+        s.push("EXACT ")
+    } else {
+        s.push("DIFF  ")
+    }
+    s.push_u64(d.differing)
+    s.push("/")
+    s.push_u64(d.pixels)
+    s.push(" px differ, max_delta=")
+    s.push_u64(d.max_delta.to_u64())
+    s.push(", mean_abs=")
+    // mean_abs scaled to 1/1000 for an integer print
+    let mean_milli = if d.channels == 0 { 0 } else { (d.sum_delta * 1000) / d.channels }
+    s.push_u64(mean_milli)
+    s.push("/1000")
+    s
+}
+
+/// Run every case for one (fixtures_dir, out_dir); returns failures.
+fn run(fixtures: str, out: str) -> u32 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, image.Error } {
+    // out/ is created by the shell wrapper; Fs has no mkdir-if-missing.
+    let src_path = "${fixtures}/source.png"
+    let ov_path = "${fixtures}/overlay.png"
+    let src = load_png(src_path)?
+    let ov = load_png(ov_path)?
+    let ov_blood = overlay()
+    let ov_diff = diff(ov, ov_blood)
+    std.sys.Stdio.write_out("${report_line("overlay (generated vs fixture)", ov_diff)}\n")?
+    let failures: u32 = 0
+    if !ov_diff.exact { failures = failures + 1 }
+
+    // open: decoding source.png must reproduce the fixture pixel-for-pixel.
+    failures = failures + check(fixtures, out, "open", src)?
+
+    // resize
+    let r_n = resize(src, 16, 12, ResizeMethod.Nearest)
+    failures = failures + check(fixtures, out, "resize_nearest", r_n)?
+    let r_b = resize(src, 16, 12, ResizeMethod.Bilinear)
+    failures = failures + check(fixtures, out, "resize_bilinear", r_b)?
+    let r_c = resize(src, 16, 12, ResizeMethod.Bicubic)
+    failures = failures + check(fixtures, out, "resize_bicubic", r_c)?
+    let ru_n = resize(src, 36, 24, ResizeMethod.Nearest)
+    failures = failures + check(fixtures, out, "resize_up_nearest", ru_n)?
+    let ru_b = resize(src, 36, 24, ResizeMethod.Bilinear)
+    failures = failures + check(fixtures, out, "resize_up_bilinear", ru_b)?
+
+    // crop
+    let cr = crop(src, 4, 3, 16, 10)
+    failures = failures + check(fixtures, out, "crop", cr)?
+
+    // rotate
+    let rot90 = rotate(src, 90, FILL)
+    failures = failures + check(fixtures, out, "rotate90", rot90)?
+    let rot30 = rotate(src, 30, FILL)
+    failures = failures + check(fixtures, out, "rotate30", rot30)?
+
+    // paste without mask onto a transparent canvas
+    let base = new_image(src.w, src.h)
+    let base_px = base.pixels.slice_mut(0, base.pixels.len())
+    paste_clear(mut base_px, src.w, src.h, ov, 3, 2)
+    failures = failures + check(fixtures, out, "paste", base)?
+
+    // paste with mask (alpha-over)
+    let pa = new_image(src.w, src.h)
+    let pa_px = pa.pixels.slice_mut(0, pa.pixels.len())
+    let y: u32 = 0
+    while y < src.h {
+        let x: u32 = 0
+        while x < src.w {
+            put_px(mut pa_px, src.w, x, y, pixel_of(src, x, y))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    paste(mut pa_px, src.w, src.h, ov, 10, 6)
+    failures = failures + check(fixtures, out, "paste_alpha", pa)?
+
+    // pipeline: crop -> resize -> rotate -> paste
+    let p1 = crop(src, 2, 1, 20, 14)
+    let p2 = resize(p1, 30, 28, ResizeMethod.Bilinear)
+    let p3 = rotate(p2, 330, FILL)
+    let p4 = copy(p3)
+    let p4_px = p4.pixels.slice_mut(0, p4.pixels.len())
+    paste_clear(mut p4_px, p4.w, p4.h, ov, 5, 4)
+    failures = failures + check(fixtures, out, "pipeline", p4)?
+
+    // save_jpeg: encode the RGB source as JPEG, compare decoded bytes.
+    let rgb = new_image(src.w, src.h)
+    let rgb_px = rgb.pixels.slice_mut(0, rgb.pixels.len())
+    let y2: u32 = 0
+    while y2 < src.h {
+        let x2: u32 = 0
+        while x2 < src.w {
+            let c = pixel_of(src, x2, y2)
+            put_px(mut rgb_px, src.w, x2, y2, (c & 0xffffff00) | 255)
+            x2 = x2 + 1
+        }
+        y2 = y2 + 1
+    }
+    let jpg = image.jpeg_encode(rgb, 90)?
+    std.sys.Fs.write("${out}/save_jpeg.jpg", jpg)?
+    // Reference JPEG decoded back to RGBA and compared against our encode
+    // decoded back: both are lossy, so report pixel diff of the two decoded
+    // images, not byte equality of the two encoders.
+    let ref_bytes = std.sys.Fs.read("${fixtures}/save_jpeg.jpg")?
+    let ref_dec = image.decode(ref_bytes, image.Caps.default())?
+    let our_dec = image.decode(jpg, image.Caps.default())?
+    let dj = diff(ref_dec, our_dec)
+    std.sys.Stdio.write_out("${report_line("save_jpeg (decoded)", dj)}\n")?
+    if !dj.exact { failures = failures + 1 }
+
+    failures
+}
+
+/// Encode `img` as PNG, write it to out/<name>.png, diff it against the
+/// reference fixture and print the report line. Returns 1 on mismatch.
+priv fn check(fixtures: str, out: str, name: str, img: view image.Image) -> u32 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, image.Error } {
+    let png = image.png_encode(img)?
+    let path = "${out}/${name}.png"
+    std.sys.Fs.write(path, png)?
+    let ref_path = "${fixtures}/${name}.png"
+    let ref_bytes = std.sys.Fs.read(ref_path)?
+    let ref_img = image.decode(ref_bytes, image.Caps.default())?
+    let d = diff(ref_img, img)
+    std.sys.Stdio.write_out("${report_line(name, d)}\n")?
+    if d.exact { 0 } else { 1 }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let fixtures = "parity/fixtures"
+        let out = "parity/out"
+        let failures = try { run(fixtures, out)? } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("parity: io error ${kind} on ${path}")
+                return 2
+            }
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => {
+                std.sys.Stdio.eprintln("parity: image decode/encode error")
+                return 2
+            }
+        }
+        if failures == 0 {
+            std.sys.Stdio.write_out("parity: ALL EXACT\n")?
+            0
+        } else {
+            let s = "parity: "
+            s.push_u64(failures.to_u64())
+            s.push(" case(s) differ from Pillow\n")
+            std.sys.Stdio.write_out(s)?
+            1
+        }
+    }
+}

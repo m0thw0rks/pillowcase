@@ -1,0 +1,113 @@
+{
+  "pillow_version": "13.0.0",
+  "source": {
+    "w": 24,
+    "h": 16
+  },
+  "cases": [
+    {
+      "name": "open",
+      "file": "open.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "6240bf88694cf0c089558afcc9e0b8e52e0c1b19ad8b1961c938d8d8f26457a2"
+    },
+    {
+      "name": "resize_nearest",
+      "file": "resize_nearest.png",
+      "format": "PNG",
+      "w": 16,
+      "h": 12,
+      "sha256": "c5767cb9fc93a7438ba1074f8dab367e716ad78c053a4bdfe1f2805170553d0e"
+    },
+    {
+      "name": "resize_bilinear",
+      "file": "resize_bilinear.png",
+      "format": "PNG",
+      "w": 16,
+      "h": 12,
+      "sha256": "3b4c3c93b823d6ff0c792271177ca13054d88fecf3159da610383710a3df72b9"
+    },
+    {
+      "name": "resize_bicubic",
+      "file": "resize_bicubic.png",
+      "format": "PNG",
+      "w": 16,
+      "h": 12,
+      "sha256": "e2109def3dfcb376f09af7ab026da7ba9bfdc75114ceef11c82205a56a512a88"
+    },
+    {
+      "name": "resize_up_nearest",
+      "file": "resize_up_nearest.png",
+      "format": "PNG",
+      "w": 36,
+      "h": 24,
+      "sha256": "5d72bec9ffa9ae026543d1f1d39d79ed9746a1ec446e7022ab9e61a14bb47d2c"
+    },
+    {
+      "name": "resize_up_bilinear",
+      "file": "resize_up_bilinear.png",
+      "format": "PNG",
+      "w": 36,
+      "h": 24,
+      "sha256": "4f0229a3df6486d982681a58a6d61bcad46db7b2173397da1a2321511719e223"
+    },
+    {
+      "name": "crop",
+      "file": "crop.png",
+      "format": "PNG",
+      "w": 16,
+      "h": 10,
+      "sha256": "dd59a1a93cd770227809562e16d1b2b1222b3ad74b925920b1f887f846c2786b"
+    },
+    {
+      "name": "rotate90",
+      "file": "rotate90.png",
+      "format": "PNG",
+      "w": 16,
+      "h": 24,
+      "sha256": "cf62fb953d063ad47421a4963fc9dc54bdb800deb8024169e8bf5a0bca5a551b"
+    },
+    {
+      "name": "rotate30",
+      "file": "rotate30.png",
+      "format": "PNG",
+      "w": 30,
+      "h": 26,
+      "sha256": "41e81379c649d0aee12f44006df16efb5fb8b0ed3475987082b854a48e4fa99d"
+    },
+    {
+      "name": "paste",
+      "file": "paste.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "8cc2bf3237b1f47e70475d6fc54f5cbeb96d8910dbed8a289dcfb979abbd3116"
+    },
+    {
+      "name": "paste_alpha",
+      "file": "paste_alpha.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "6a53fb2535d9297a12c048a06e01d38512caf983857f3305ab1c046ecf629763"
+    },
+    {
+      "name": "save_jpeg",
+      "file": "save_jpeg.jpg",
+      "format": "JPEG",
+      "w": 24,
+      "h": 16,
+      "sha256": "f18d0621e5200ac689505b2fdf814a40b931c439fd18a9982230066b5b136b09"
+    },
+    {
+      "name": "pipeline",
+      "file": "pipeline.png",
+      "format": "PNG",
+      "w": 40,
+      "h": 40,
+      "sha256": "5411624a6fc261e4d95dac0c6c32f992809a485777742b12057838a1475d2b21"
+    }
+  ]
+}
