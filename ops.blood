@@ -175,6 +175,30 @@ pub fn resize(source: view image.Image, w: u32, h: u32, method: ResizeMethod) ->
     let bicubic = match method { ResizeMethod.Bicubic => true, _ => false }
     let dst = new_image(w, h)
     let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    if !bilinear && !bicubic {
+        // Pillow NEAREST samples corner-aligned in center space: the source
+        // coordinate accumulates in f64 from half the scale per axis and the
+        // index is the truncating int conversion. Computing the coordinate by
+        // accumulation (not by `(d + 0.5) * scale`) reproduces Pillow's float
+        // rounding at exact half-scale ties.
+        let ux = source.w.to_f64() / w.to_f64()
+        let uy = source.h.to_f64() / h.to_f64()
+        let vy = uy / 2.0
+        let dy: u32 = 0
+        while dy < h {
+            let sy = vy.to_i64()
+            let vx = ux / 2.0
+            let dx: u32 = 0
+            while dx < w {
+                put_pixel(mut dst_px, w, dx, dy, pixel_of(source, vx.to_i64().to_u32(), sy.to_u32()))
+                vx = vx + ux
+                dx = dx + 1
+            }
+            vy = vy + uy
+            dy = dy + 1
+        }
+        return dst
+    }
     let sx_scale = (source.w.to_i64() * 65536 + w.to_i64() / 2) / w.to_i64()
     let sy_scale = (source.h.to_i64() * 65536 + h.to_i64() / 2) / h.to_i64()
     let dy: u32 = 0
