@@ -52,3 +52,8 @@ Where pillowcase matches Pillow semantics, and where it deliberately differs.
 
 `v0.1.x` is pre-public; API names may still shift. When this goes OSS, renames
 freeze for a minor version at a time.
+
+## Blend machinery (per-channel op)
+
+- **Paste modes (`paste_with_mode`)** — per-channel color op; integer truncation division `(a*b)/255` (a*b fits u16). Identity: screen-with-black / multiply-with-white / difference-with-black / add-with-0 keep dst RGB. Modes are a colour op, not an opacity op: destination alpha is kept, src alpha is ignored, and out-of-bounds src pixels (negative offsets) are clipped.
+- Not yet in this changeset: per-channel mode-blend on a whole-image basis (4.2).

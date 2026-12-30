@@ -540,3 +540,63 @@ pub fn with_alpha(source: view image.Image, a: u32) -> image.Image {
     }
     dst
 }
+
+/// Pillow ImageChops per-channel blend modes (multiply/screen/darker/lighter/
+/// difference/add/subtract). Same shape family as ResizeMethod: one enum, one
+/// per-pixel op. All formulas on 0..255, integer truncation division (a*b)/255.
+pub enum BlendMode { Multiply, Screen, Darker, Lighter, Difference, Add, Subtract }
+
+/// One channel of a mode blend: inputs in 0..255, output in 0..255.
+priv fn blend_channel(a: u32, b: u32, mode: BlendMode) -> u32 {
+    match mode {
+        BlendMode.Multiply => (a * b) / 255,
+        BlendMode.Screen => 255 - ((255 - a) * (255 - b)) / 255,
+        BlendMode.Darker => if a < b { a } else { b },
+        BlendMode.Lighter => if a > b { a } else { b },
+        BlendMode.Difference => if a > b { a - b } else { b - a },
+        BlendMode.Add => if a + b > 255 { 255 } else { a + b },
+        BlendMode.Subtract => if a > b { a - b } else { 0 },
+    }
+}
+
+/// Blend one RGB triplet pair (alpha untouched).
+priv fn blend_rgb(c_a: u32, c_b: u32, mode: BlendMode) -> u32 {
+    let r = blend_channel((c_a >> 24) & 255, (c_b >> 24) & 255, mode)
+    let g = blend_channel((c_a >> 16) & 255, (c_b >> 16) & 255, mode)
+    let b = blend_channel((c_a >> 8) & 255, (c_b >> 8) & 255, mode)
+    (r << 24) | (g << 16) | (b << 8)
+}
+
+/// Per-channel mode blend of `src` onto the destination buffer at (dx, dy).
+/// RGB bands blend per the mode rule; destination alpha is kept (modes are a
+/// colour op, not an opacity op — the compositor stays source-over). The src
+/// alpha is ignored for the colour op. Negative offsets clip; out-of-bounds
+/// src pixels are dropped.
+pub fn paste_with_mode(mut dst_px: [u8], w: u32, h: u32, src: view image.Image, dx: i32, dy: i32, mode: BlendMode) {
+    let dw = w.to_i64()
+    let dh = h.to_i64()
+    let sy: u32 = 0
+    while sy < src.h {
+        let ty = dy.to_i64() + sy.to_i64()
+        if ty >= 0 && ty < dh {
+            let sx: u32 = 0
+            while sx < src.w {
+                let tx = dx.to_i64() + sx.to_i64()
+                if tx >= 0 && tx < dw {
+                    let spx = pixel_of(src, sx, sy)
+                    let off = (ty.to_u64() * w.to_u64() + tx.to_u64()) * 4
+                    let da = dst_px[off + 3].to_u32()
+                    let dst_rgb = (dst_px[off].to_u32() << 24) | (dst_px[off + 1].to_u32() << 16) | (dst_px[off + 2].to_u32() << 8)
+                    let blended = blend_rgb(dst_rgb, spx & 0xffffff00, mode)
+                    dst_px[off] = (blended >> 24).to_u8()
+                    dst_px[off + 1] = ((blended >> 16) & 255).to_u8()
+                    dst_px[off + 2] = ((blended >> 8) & 255).to_u8()
+                    dst_px[off + 3] = da.to_u8()
+
+                }
+                sx = sx + 1
+            }
+        }
+        sy = sy + 1
+    }
+}
