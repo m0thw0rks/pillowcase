@@ -1,0 +1,98 @@
+/// CLI-side renderer: compose a layout JSON file into an RGBA8 canvas via
+/// the real pillowcase API (fill -> paste images -> draw_text).
+/// PNG output next to the JSON; layout schema:
+/// { canvas: { width, height, background }, layers: [
+///   { type: "image", path, x, y },
+///   { type: "text", text, font, x, y, size?, fill?, stroke_width?, stroke_fill? } ] }
+/// `background` and all colors are packed 0xRRGGBBAA u32. Image layers load
+/// via image.decode (PNG); text uses the builtin FaceSet font at size_pt
+/// (default 12) with y as the baseline.
+namespace pillowcase
+
+@derive(std.Json)
+struct CanvasDef {
+    width: u32,
+    height: u32,
+    background: u32,
+}
+
+@derive(std.Json)
+struct Layer {
+    type: str,
+    path: str,
+    text: str,
+    font: str,
+    x: i32,
+    y: i32,
+    size: Option<f32>,
+    fill: Option<u32>,
+    stroke_width: Option<u32>,
+    stroke_fill: Option<u32>,
+}
+
+@derive(std.Json)
+struct Layout {
+    canvas: CanvasDef,
+    layers: Vec<Layer>,
+}
+
+/// Render a layout JSON file; returns the composed image. All coordinates
+/// are emitted as integers (x,y passed straight to paste/draw_text).
+pub fn render_layout(path: str) -> image.Image needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, image.Error, std.Malformed } {
+    let raw = std.sys.Fs.read_text(path)?
+    let layout = std.json.decode<Layout>(raw)?
+    let cw = layout.canvas.width
+    let ch = layout.canvas.height
+    let img = new_image(cw, ch)
+    let px = img.pixels.slice_mut(0, img.pixels.len())
+    fill(mut px, cw, ch, 0, 0, cw, ch, layout.canvas.background)
+    let fs = font_raster.FaceSet.new()
+    let cache = font_raster.GlyphCache.new()
+    let i: u64 = 0
+    while i < layout.layers.len() {
+        let l = layout.layers[i]
+        if l.type == "image" {
+            let bytes = std.sys.Fs.read(l.path)?
+            let src = image.decode(bytes, image.Caps.default())?
+            paste(mut px, cw, ch, src, l.x, l.y)
+        } else if l.type == "text" {
+            let size = match l.size {
+                None => 12.0,
+                Some(v) => v,
+            }
+            let text_fill = match l.fill {
+                None => 0xffffffff,
+                Some(v) => v,
+            }
+            let stroke_w = match l.stroke_width {
+                None => 0u32,
+                Some(v) => v,
+            }
+            if stroke_w > 0 {
+                let stroke_fill = match l.stroke_fill {
+                    None => 0x000000ff,
+                    Some(v) => v,
+                }
+                draw_text_stroked(mut px, cw, ch, mut cache, fs, 0u8, l.x, l.y, l.text, size, text_fill, stroke_w, stroke_fill)
+            } else {
+                draw_text(mut px, cw, ch, mut cache, fs, 0u8, l.x, l.y, l.text, size, text_fill)
+            }
+        }
+        i = i + 1
+    }
+    img
+}
+
+/// Render `layout_path` and write the composed PNG next to it (same stem,
+/// .png extension).
+pub fn render_file(layout_path: str) needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, image.Error, std.Malformed } {
+    let img = render_layout(layout_path)?
+    let n = layout_path.len()
+    let out = if std.text.ends_with(layout_path, ".json") {
+        let stem = layout_path[0..n - 5]
+        "${stem}.png"
+    } else {
+        "${layout_path}.png"
+    }
+    std.sys.Fs.write(out, image.png_encode(img)?)?
+}

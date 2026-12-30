@@ -1,0 +1,110 @@
+/// Pixel-exact tests for the CLI layout renderer.
+/// Fixtures are generated in-test under fixtures/generated/ (ignored); no
+/// committed binaries.
+namespace pillowcase
+
+/// Tiny 2x2 opaque fixture image, written next to the test JSON.
+priv fn init_fixture_dir() -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("fixtures/generated")?
+}
+
+priv fn write_fixture_image() needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    init_fixture_dir()?
+    let fx = new_image(2, 2)
+    let px = fx.pixels.slice_mut(0, fx.pixels.len())
+    fill(mut px, 2, 2, 0, 0, 2, 2, 0x0000ffff)
+    std.sys.Fs.write("fixtures/generated/test_fixture.png", image.png_encode(fx)?)?
+}
+
+/// Layout with one image layer (pasted at x=4, y=2) and no text.
+priv fn image_layout() -> Layout {
+    let layer = Layer {
+        type: "image",
+        path: "fixtures/generated/test_fixture.png",
+        text: "",
+        font: "",
+        x: 4,
+        y: 2,
+        size: .None,
+        fill: .None,
+        stroke_width: .None,
+        stroke_fill: .None,
+    }
+    Layout {
+        canvas: CanvasDef { width: 16, height: 16, background: 0xff0000ff },
+        layers: [layer],
+    }
+}
+
+/// Layout with one text layer only ("A", size 10, at (0, 8) baseline).
+priv fn text_layout() -> Layout {
+    let layer = Layer {
+        type: "text",
+        path: "",
+        text: "A",
+        font: "",
+        x: 0,
+        y: 8,
+        size: .Some(10.0),
+        fill: .Some(0xffffffff),
+        stroke_width: .None,
+        stroke_fill: .None,
+    }
+    Layout {
+        canvas: CanvasDef { width: 8, height: 10, background: 0x00000000 },
+        layers: [layer],
+    }
+}
+
+test "fill+paste composes image layer at exact x,y" {
+    provide { std.sys.MemFs } {
+        write_fixture_image()?
+        let json = std.json.encode<Layout>(image_layout())
+        std.sys.write_text("fixtures/generated/test_layout.json", json)?
+        let img = render_layout("fixtures/generated/test_layout.json")?
+        assert pixel_of(img, 4, 2) == 0x0000ffff
+        assert pixel_of(img, 5, 3) == 0x0000ffff
+        assert pixel_of(img, 3, 2) == 0xff0000ff
+        assert pixel_of(img, 4, 1) == 0xff0000ff
+        assert pixel_of(img, 0, 0) == 0xff0000ff
+        assert pixel_of(img, 15, 15) == 0xff0000ff
+    }
+}
+
+test "draw_text renders builtin text over the background" {
+    provide { std.sys.MemFs } {
+        init_fixture_dir()?
+        let json = std.json.encode<Layout>(text_layout())
+        std.sys.write_text("fixtures/generated/test_text_layout.json", json)?
+        let img = render_layout("fixtures/generated/test_text_layout.json")?
+        assert count_alpha(img) == 18
+        assert pixel_of(img, 0, 0) == 0x00000000
+    }
+}
+
+test "background-only layout is a solid fill" {
+    provide { std.sys.MemFs } {
+        init_fixture_dir()?
+        let layout = Layout {
+            canvas: CanvasDef { width: 4, height: 4, background: 0x00ff00ff },
+            layers: [],
+        }
+        let json = std.json.encode<Layout>(layout)
+        std.sys.write_text("fixtures/generated/test_bg_layout.json", json)?
+        let img = render_layout("fixtures/generated/test_bg_layout.json")?
+        assert pixel_of(img, 3, 3) == 0x00ff00ff
+        assert pixel_of(img, 0, 0) == 0x00ff00ff
+    }
+}
+
+test "render_file writes a PNG next to the JSON" {
+    provide { std.sys.MemFs } {
+        write_fixture_image()?
+        let json = std.json.encode<Layout>(image_layout())
+        std.sys.write_text("fixtures/generated/test_layout.json", json)?
+        render_file("fixtures/generated/test_layout.json")?
+        let png = std.sys.Fs.read("fixtures/generated/test_layout.png")?
+        assert png.len() > 8
+        // Lowercase accepts uppercase extension? keep simple: filename must exist with same stem
+    }
+}
