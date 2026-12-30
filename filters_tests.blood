@@ -362,3 +362,48 @@ test "paste_with_mode clips at canvas bounds and keeps dst alpha" {
     assert pixel_of(dst, 1, 0) == 0x10101080
     assert pixel_of(dst, 1, 1) == 0x10101080
 }
+
+test "blend_image Multiply clamps to min dims, dst alpha kept" {
+    // dst 3x2 (R=64 all), src 2x2 (R=128 all) -> out 2x2
+    let dst = new_image(3, 2)
+    let px = dst.pixels.slice_mut(0, dst.pixels.len())
+    fill(mut px, 3, 2, 0, 0, 3, 2, 0x404040bf)
+    let src = new_image(2, 2)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    fill(mut spx, 2, 2, 0, 0, 2, 2, 0x808080ff)
+    let out = blend_image(dst, src, BlendMode.Multiply)
+    assert out.w == 2 && out.h == 2
+    assert pixel_of(out, 0, 0) == 0x202020bf
+    assert pixel_of(out, 1, 1) == 0x202020bf
+    // 2x2 same-size multiply: 128,255 -> 128
+    let dst2 = quad(0x8080ffff, 0xffffffff, 0x000000ff, 0x404040ff)
+    let src2 = quad(0x8080ffff, 0x808080ff, 0x404040ff, 0x808080ff)
+    let out2 = blend_image(dst2, src2, BlendMode.Multiply)
+    // (128,128)->64; (255,128)->128; (0,64)->0; (64,128)->32
+    assert pixel_of(out2, 0, 0) == 0x4040ffff
+    assert pixel_of(out2, 1, 0) == 0x808080ff
+    assert pixel_of(out2, 0, 1) == 0x000000ff
+    assert pixel_of(out2, 1, 1) == 0x202020ff
+}
+
+test "blend_image identity invariants + truncate-rounding" {
+    // 2x1 dst (128,128,128,200), src (127,127,127,255)
+    let dst = new_image(1, 1)
+    let px = dst.pixels.slice_mut(0, dst.pixels.len())
+    put_pixel(mut px, 1, 0, 0, 0x808080c8)
+    let src = new_image(1, 1)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    put_pixel(mut spx, 1, 0, 0, 0x7f7f7fff)
+    let out = blend_image(dst, src, BlendMode.Screen)
+    // screen(128,127) = 255 - ((127)*(128))/255 = 255 - 16128/255 = 255 - 63 = 192
+    assert pixel_of(out, 0, 0) == 0xc0c0c0c8
+    // identity: screen with black = identity (of values 4,9,16)
+    let dst2 = new_image(1, 1)
+    let p2 = dst2.pixels.slice_mut(0, dst2.pixels.len())
+    put_pixel(mut p2, 1, 0, 0, 0x040910ff)
+    let black = new_image(1, 1)
+    let b2 = black.pixels.slice_mut(0, black.pixels.len())
+    put_pixel(mut b2, 1, 0, 0, 0x000000ff)
+    let out2 = blend_image(dst2, black, BlendMode.Screen)
+    assert pixel_of(out2, 0, 0) == 0x040910ff
+}

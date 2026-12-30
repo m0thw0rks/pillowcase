@@ -56,4 +56,7 @@ freeze for a minor version at a time.
 ## Blend machinery (per-channel op)
 
 - **Paste modes (`paste_with_mode`)** — per-channel color op; integer truncation division `(a*b)/255` (a*b fits u16). Identity: screen-with-black / multiply-with-white / difference-with-black / add-with-0 keep dst RGB. Modes are a colour op, not an opacity op: destination alpha is kept, src alpha is ignored, and out-of-bounds src pixels (negative offsets) are clipped.
-- Not yet in this changeset: per-channel mode-blend on a whole-image basis (4.2).
+
+## Whole-image parametrize op (4.2)
+
+- **`blend_image`** — one parametrize op fn (mode enum) mirroring ResizeMethod's shape. Per-channel colour op (same per-pixel op as `paste_with_mode`). Dimensions: clamped to **minimum** of the two grids (aligned at (0,0), out-of-bounds ignored). Alpha: the result's alpha is the **dst** alpha at each overlapping cell (a colour op, not an opacity op — same rule as paste_with_mode).
