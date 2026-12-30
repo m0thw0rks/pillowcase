@@ -120,6 +120,19 @@ plain fill text.
 > font metrics on that path; fine for tests and smoke layouts, wrong for real
 > typesetting. Load real faces for layout decisions.
 
+## CFF / OpenType font limitation
+
+The `font_raster` dependency reads **TrueType `glyf` outlines only**. Fonts with
+CFF-based OpenType outlines (many `.otf` files — and some `.ttf` files that
+actually carry CFF data) have no `glyf` table, and glyph size comes back as
+`0x0`: text renders **silently invisible**, with no error reported.
+
+Workaround: convert the font to TrueType outlines first (e.g. the `otf2ttf`
+tool from [fontTools](https://github.com/fonttools/fonttools), or FontForge),
+then load the converted font. When in doubt, render a known glyph and check
+that `measure_text` / `textbbox` return non-zero values before trusting the
+layout.
+
 ## Typical flow
 
 ```blood

@@ -33,6 +33,16 @@ See [docs/wiki/Port-Notes.md](docs/wiki/Port-Notes.md) for exactly where pillowc
 - **modes**: `convert` (Rgba/Rgb/L), `split`/`putalpha`/`with_alpha` channel-plane helpers
 - **text**: `draw_text`, `measure_text`, `textbbox`, `draw_text_stroked` via `font_raster` font faces
 
+## Text gotcha
+
+The `font_raster` dependency reads TrueType `glyf` outlines only. CFF-based
+OpenType fonts (many `.otf` files, and some `.ttf` files that actually carry
+CFF data) produce glyph size `0x0` — text renders silently invisible with no
+error. Convert the font to TrueType outlines first (e.g. `otf2ttf` from
+fontTools, or FontForge), then load it. As a sanity check, render a known
+glyph and confirm `measure_text`/`textbbox` return non-zero values before
+trusting the layout.
+
 ## Tests
 
 ```bash
