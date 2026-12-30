@@ -87,4 +87,4 @@ v0.1.0, ready inside Blood. Layout Composer spec and roadmap are internal, not p
 
 ## License
 
-[MIT](LICENSE)
+[MPL-2.0](LICENSE)
