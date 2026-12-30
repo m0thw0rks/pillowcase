@@ -169,3 +169,171 @@ test "draw_text_stroked sw 0 equals plain draw_text" {
         i = i + 1
     }
 }
+
+test "anchor_pen ls is identity: (x, y) baseline-left" {
+    let fs = font_raster.FaceSet.new()
+    let (px, baseline) = anchor_pen(fs, 0u8, "AB", 10.0, 4, 9, "ls")
+    assert px == 4
+    assert baseline == 9
+}
+
+test "anchor_pen la is the ascender point: baseline = y + ascent" {
+    let fs = font_raster.FaceSet.new()
+    let (px, baseline) = anchor_pen(fs, 0u8, "AB", 10.0, 4, 9, "la")
+    assert px == 4
+    assert baseline == 9 + 8
+}
+
+test "anchor_pen mm is centered on the advance width and line box" {
+    let fs = font_raster.FaceSet.new()
+    let (px, baseline) = anchor_pen(fs, 0u8, "A", 10.0, 10, 7, "mm")
+    // flat advance 5.2; pen_x = 10 - 2.6 = truncate(7.4) = 7;
+    // baseline = 7 + (8-2)/2 = 7 + 3
+    assert px == 7
+    assert baseline == 7 + 3
+}
+
+test "anchor_pen rs is right-aligned on the advance width" {
+    let fs = font_raster.FaceSet.new()
+    let (px, baseline) = anchor_pen(fs, 0u8, "A", 10.0, 10, 7, "rs")
+    // pen_x = 10 - 5.2 = truncate(4.8) = 4
+    assert px == 4
+    assert baseline == 7
+}
+
+test "draw_text_anchored ls matches draw_text at the same origin" {
+    let fs = font_raster.FaceSet.new()
+    let cache_a = font_raster.GlyphCache.new()
+    let cache_b = font_raster.GlyphCache.new()
+    let a = new_image(16, 20)
+    let b = new_image(16, 20)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap, 16, 20, mut cache_a, fs, 0u8, 2, 14, "AA", 10.0, 0xffffffff)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_text_anchored(mut bp, 16, 20, mut cache_b, fs, 0u8, 2, 14, "AA", 10.0, 0xffffffff, "ls")
+    let i: u64 = 0
+    while i < 16 * 20 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}
+
+test "draw_text_anchored la moves the pen by the ascent" {
+    let fs = font_raster.FaceSet.new()
+    let cache_a = font_raster.GlyphCache.new()
+    let cache_b = font_raster.GlyphCache.new()
+    let a = new_image(16, 20)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap, 16, 20, mut cache_a, fs, 0u8, 2, 22, "AA", 10.0, 0xffffffff)
+    let b = new_image(16, 20)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_text_anchored(mut bp, 16, 20, mut cache_b, fs, 0u8, 2, 14, "AA", 10.0, 0xffffffff, "la")
+    let i: u64 = 0
+    while i < 16 * 20 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}
+
+test "draw_multiline_text ls pins baselines at y + k*line_height" {
+    // size 10: line_height = 11.5 -> trunc + 0 = 12 (round half away via .trunc of 12.0? 11.5 + .5 = 12.0 -> 12)
+    // line 0: baseline 20, line 1: baseline 32
+    let fs = font_raster.FaceSet.new()
+    let cache_a = font_raster.GlyphCache.new()
+    let cache_b = font_raster.GlyphCache.new()
+    let a = new_image(16, 48)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap, 16, 48, mut cache_a, fs, 0u8, 2, 20, "AA", 10.0, 0xffffffff)
+    let ap2 = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap2, 16, 48, mut cache_a, fs, 0u8, 2, 32, "AA", 10.0, 0xffffffff)
+    let b = new_image(16, 48)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_multiline_text(mut bp, 16, 48, mut cache_b, fs, 0u8, 2, 20, "AA\nAA", 10.0, 0xffffffff, "ls", "left", 0, 0, 0xff0000ff)
+    let i: u64 = 0
+    while i < 16 * 48 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}
+
+test "draw_multiline_text mm centers the block vertically on y" {
+    // mm => first line anchor y = y - (n-1)/2 * line_height; 2 lines: y-6
+    // size 10: line_height 12; baseline line 0 = (20 - 6) + 3 = 17; line 1 = (20 - 6 + 12) + 3 = 29
+    // mm also centers the line horizontally at x=2: pen_x = trunc(2 - 10.4/2) = trunc(-3.2) = -3
+    let fs = font_raster.FaceSet.new()
+    let cache_a = font_raster.GlyphCache.new()
+    let cache_b = font_raster.GlyphCache.new()
+    let a = new_image(16, 48)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap, 16, 48, mut cache_a, fs, 0u8, -3, 17, "AA", 10.0, 0xffffffff)
+    let ap2 = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap2, 16, 48, mut cache_a, fs, 0u8, -3, 29, "AA", 10.0, 0xffffffff)
+    let b = new_image(16, 48)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_multiline_text(mut bp, 16, 48, mut cache_b, fs, 0u8, 2, 20, "AA\nAA", 10.0, 0xffffffff, "mm", "left", 0, 0, 0xff0000ff)
+    let i: u64 = 0
+    while i < 16 * 48 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}
+
+test "draw_multiline_text center aligns uneven lines by width" {
+    // lines "A" (w 5.2) and "AAAAAAAAAAA" (w 57.2); max 57.2; wd = 52;
+    // center align: line 0 left = x + 26 (trunc), line 1 left = x
+    let fs = font_raster.FaceSet.new()
+    let cache_a = font_raster.GlyphCache.new()
+    let cache_b = font_raster.GlyphCache.new()
+    let a = new_image(80, 28)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap, 80, 28, mut cache_a, fs, 0u8, 26, 20, "A", 10.0, 0xffffffff)
+    let ap2 = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap2, 80, 28, mut cache_a, fs, 0u8, 0, 20, "AAAAAAAAAAA", 10.0, 0xffffffff)
+    let b = new_image(80, 28)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_multiline_text(mut bp, 80, 28, mut cache_b, fs, 0u8, 0, 20, "A\nAAAAAAAAAAA", 10.0, 0xffffffff, "ls", "center", 0, 0, 0xff0000ff)
+    let i: u64 = 0
+    while i < 80 * 28 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}
+
+test "draw_multiline_text right aligns uneven lines by width" {
+    // line 0 ink right edge at x + max_width = 57.2; pen_x = 57.2 - 5.2 = 52 -> trunc(52.0) = 52
+    let fs = font_raster.FaceSet.new()
+    let cache_a = font_raster.GlyphCache.new()
+    let cache_b = font_raster.GlyphCache.new()
+    let a = new_image(80, 28)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap, 80, 28, mut cache_a, fs, 0u8, 52, 20, "A", 10.0, 0xffffffff)
+    let ap2 = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text(mut ap2, 80, 28, mut cache_a, fs, 0u8, 0, 20, "AAAAAAAAAAA", 10.0, 0xffffffff)
+    let b = new_image(80, 28)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_multiline_text(mut bp, 80, 28, mut cache_b, fs, 0u8, 0, 20, "A\nAAAAAAAAAAA", 10.0, 0xffffffff, "ls", "right", 0, 0, 0xff0000ff)
+    let i: u64 = 0
+    while i < 80 * 28 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}
+
+test "draw_multiline_text strokes each line" {
+    let fs = font_raster.FaceSet.new()
+    let cache_a = font_raster.GlyphCache.new()
+    let cache_b = font_raster.GlyphCache.new()
+    let a = new_image(16, 48)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text_stroked(mut ap, 16, 48, mut cache_a, fs, 0u8, 2, 20, "AA", 10.0, 0xffffffff, 1, 0xff0000ff)
+    let ap2 = a.pixels.slice_mut(0, a.pixels.len())
+    draw_text_stroked(mut ap2, 16, 48, mut cache_a, fs, 0u8, 2, 32, "AA", 10.0, 0xffffffff, 1, 0xff0000ff)
+    let b = new_image(16, 48)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    draw_multiline_text(mut bp, 16, 48, mut cache_b, fs, 0u8, 2, 20, "AA\nAA", 10.0, 0xffffffff, "ls", "left", 0, 1, 0xff0000ff)
+    let i: u64 = 0
+    while i < 16 * 48 {
+        assert a.pixels[i] == b.pixels[i]
+        i = i + 1
+    }
+}

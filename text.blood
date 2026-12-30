@@ -196,3 +196,157 @@ pub fn draw_text_stroked(
     }
     draw_text(mut px, w, h, mut cache, fs, slot, x, y_baseline, text, size_pt, fill)
 }
+
+/// Compute where the text pen (baseline origin) must sit so that `text`
+/// is anchored at (`x`, `y`) under the given 2-char Pillow anchor
+/// ("la"/"lm"/"ls"/"ra"/"rm"/"rs"/"ma"/"mm"/"ms"). Horizontal anchors
+/// fix the line as a whole against the advance width; vertical anchors fix it
+/// against font metrics (ascent/descent). Unknown anchors fall back to
+/// "ls" (baseline, left), which is identical to `draw_text` at the same
+/// (`x`, `y`).
+pub fn anchor_pen(
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    text: str,
+    size_pt: f32,
+    x: i32,
+    y: i32,
+    anchor: str,
+) -> (i32, i32) {
+    let m = fs.metrics(slot, size_pt)
+    let w_adv = fs.measure_width(slot, text, size_pt).to_f64()
+    let pen_x: f64 = 0.0
+    if anchor == "ra" || anchor == "rm" || anchor == "rs" {
+        pen_x = x.to_f64() - w_adv
+    } else if anchor == "ma" || anchor == "mm" || anchor == "ms" {
+        pen_x = x.to_f64() - w_adv / 2.0
+    } else {
+        pen_x = x.to_f64()
+    }
+    let baseline: f64 = 0.0
+    if anchor == "la" || anchor == "ra" || anchor == "ma" {
+        baseline = y.to_f64() + m.ascent.to_f64()
+    } else if anchor == "lm" || anchor == "rm" || anchor == "mm" {
+        baseline = y.to_f64() + (m.ascent.to_f64() - m.descent.to_f64()) / 2.0
+    } else {
+        baseline = y.to_f64()
+    }
+    (pen_x.trunc().to_i32(), baseline.trunc().to_i32())
+}
+
+/// `draw_text` with Pillow anchor semantics: the line is anchored at (`x`, `y`)
+/// per the given anchor, rather than pinned to a baseline origin.
+pub fn draw_text_anchored(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    mut cache: font_raster.GlyphCache,
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    x: i32,
+    y: i32,
+    text: str,
+    size_pt: f32,
+    color: u32,
+    anchor: str,
+) {
+    let (pen_x, baseline) = anchor_pen(fs, slot, text, size_pt, x, y, anchor)
+    draw_text(mut px, w, h, mut cache, fs, slot, pen_x, baseline, text, size_pt, color)
+}
+
+/// Split `text` on newlines and return per-line layout for the block: each
+/// line's pen x and baseline, computed the same way `draw_multiline_text`
+/// draws them. `align` is "left", "center" or "right" (anything else is
+/// treated as "left"; "justify" arrives nowhere for this slice). The
+/// line spacing is `metrics.line_height + spacing`, an approximation of
+/// Pillow's `getbbox("A")[3] + stroke_width + spacing` — a documented
+/// difference; we have no FreeType-side "A" bbox to match against.
+priv fn multiline_layout(
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    text: str,
+    size_pt: f32,
+    x: i32,
+    y: i32,
+    anchor: str,
+    align: str,
+    spacing: u32,
+) -> (Vec<str>, Vec<f64>, Vec<f64>) {
+    let m = fs.metrics(slot, size_pt)
+    let line_height = (m.line_height + 0.5).trunc().to_i32() + spacing.to_i32()
+    let lines = text.split("\n")
+    let n = lines.len()
+    let widths: Vec<f32> = Vec.filled(n, 0.0)
+    let max_width: f32 = 0.0
+    let i: u64 = 0
+    while i < n {
+        let wid = fs.measure_width(slot, lines[i], size_pt)
+        widths[i] = wid
+        if wid > max_width { max_width = wid }
+        i = i + 1
+    }
+    let lefts: Vec<f64> = Vec.filled(n, 0.0)
+    let baselines: Vec<f64> = Vec.filled(n, 0.0)
+    let y_first: f64 = 0.0
+    if anchor == "lm" || anchor == "rm" || anchor == "mm" {
+        y_first = y.to_f64() - (n - 1).to_f64() * line_height.to_f64() / 2.0
+    } else {
+        y_first = y.to_f64()
+    }
+    let j: u64 = 0
+    while j < n {
+        let wi = widths[j].to_f64()
+        let wd = max_width.to_f64() - wi
+        let left = x.to_f64()
+        if align == "center" { left = left + wd / 2.0 }
+        else if align == "right" { left = left + wd }
+        if anchor == "ra" || anchor == "rm" || anchor == "rs" {
+            left = left - wd
+        } else if anchor == "ma" || anchor == "mm" || anchor == "ms" {
+            left = left - wd / 2.0
+        }
+        let anchor_y = y_first + j.to_f64() * line_height.to_f64()
+        let (pen_x, baseline) = anchor_pen(fs, slot, lines[j], size_pt, left.trunc().to_i32(), anchor_y.trunc().to_i32(), anchor)
+        lefts[j] = pen_x.to_f64()
+        baselines[j] = baseline.to_f64()
+        j = j + 1
+    }
+    (lines, lefts, baselines)
+}
+
+/// Pillow `draw.multiline_text` equivalent: split `text` on newlines, lay
+/// each line out with the shared `anchor`/`align`/`spacing` rules, draw the
+/// fill (and `stroke_fill` underneath if `stroke_width > 0`). Text is
+/// positioned by advance width + font metrics, not per-line ink boxes.
+pub fn draw_multiline_text(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    mut cache: font_raster.GlyphCache,
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    x: i32,
+    y: i32,
+    text: str,
+    size_pt: f32,
+    color: u32,
+    anchor: str,
+    align: str,
+    spacing: u32,
+    stroke_width: u32,
+    stroke_fill: u32,
+) {
+    let (lines, lefts, baselines) = multiline_layout(fs, slot, text, size_pt, x, y, anchor, align, spacing)
+    let i: u64 = 0
+    let n = lines.len()
+    while i < n {
+        let line_x = lefts[i].trunc().to_i32()
+        let line_y = baselines[i].trunc().to_i32()
+        if stroke_width > 0 {
+            draw_text_stroked(mut px, w, h, mut cache, fs, slot, line_x, line_y, lines[i], size_pt, color, stroke_width, stroke_fill)
+        } else {
+            draw_text(mut px, w, h, mut cache, fs, slot, line_x, line_y, lines[i], size_pt, color)
+        }
+        i = i + 1
+    }
+}

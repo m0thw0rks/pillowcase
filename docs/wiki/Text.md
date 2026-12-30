@@ -43,6 +43,50 @@ pub fn draw_text_stroked(
     stroke_width: u32,
     stroke_fill: u32,
 )
+
+pub fn anchor_pen(
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    text: str,
+    size_pt: f32,
+    x: i32,
+    y: i32,
+    anchor: str,
+) -> (i32, i32)
+
+pub fn draw_text_anchored(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    mut cache: font_raster.GlyphCache,
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    x: i32,
+    y: i32,
+    text: str,
+    size_pt: f32,
+    color: u32,
+    anchor: str,
+)
+
+pub fn draw_multiline_text(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    mut cache: font_raster.GlyphCache,
+    fs: view font_raster.FaceSet,
+    slot: u8,
+    x: i32,
+    y: i32,
+    text: str,
+    size_pt: f32,
+    color: u32,
+    anchor: str,
+    align: str,
+    spacing: u32,
+    stroke_width: u32,
+    stroke_fill: u32,
+)
 ```
 
 - Shaped runs come from `FaceSet.shape`; glyphs from `GlyphCache.rasterize`
@@ -84,5 +128,46 @@ let mut cache = font_raster.GlyphCache { ... }
 let w = pillowcase.measure_text(fs.view(), 0, "SPLATOON", 24.0)
 pillowcase.draw_text(mut px, 800, 600, mut cache, fs.view(), 0, 100, 140, "SPLATOON", 24.0, 0xFFFFFFFF)
 ```
+
+
+## draw_text_anchored / anchor_pen
+
+`draw_text` pins the pen to a baseline origin; `draw_text_anchored`
+positions the line instead. It delegates to `anchor_pen`, which returns the
+(`pen_x`, `baseline`) that makes the line sit at the anchor point — handy
+for tests and for any caller that wants the anchor math without drawing.
+
+> Two documented approximations vs Pillow: the horizontal box is the
+> **advance width** (not Pillow's ink box), and the vertical box is the
+> **metric line box** (not Pillow's ink-aware anchoring). Both differ by at
+> most a glyph's bearing on the builtin fallback font.
+
+## draw_multiline_text
+
+`draw_multiline_text` splits `text` on `\n` and draws each line with the
+same anchor/alignment rules; the block spacing is `metrics.line_height +
+spacing` (an approximation of Pillow's
+`getbbox("A")[3] + stroke_width + spacing` — no FreeType-side "A" bbox on
+this host). `align` is `left`/`center`/`right` (unknown values are `left`;
+`justify` is **not** implemented in this slice).
+
+Each line is positioned by its own advance width:
+- vertical anchor `m` centers the *block* on `y`; `a`/`s` pin the first
+  line's ascender/baseline to `y` and step `line_height` per line.
+- horizontal anchor family `l`/`m`/`r` is applied after the align offset
+  (same arithmetic Pillow's `_split` does).
+- `stroke_width > 0` routes the line through `draw_text_stroked` (stroke
+  under fill, per Pillow's draw-filled-then-stroked convention).
+
+## text_golden.py
+
+`text_golden.py` (repo root) regenerates `fixtures/golden/text_goldens.json`,
+the Pillow-oracle layout fixture for the three ops: per-anchor ink boxes,
+the `ls`-anchored/stroke-1 baseline box, and the per-(align, anchor)
+multiline block box. `fixtures/golden/` is layout, not pixels — pillowcase
+rasterizes via font_raster's builtin 5x7 bitmap fallback while Pillow uses
+its own default bitmap font, so exact byte parity is not achievable. The
+Blood tests assert pixel-exactness inside pillowcase's own frame (stronger
+than 99.5% parity).
 
 See font_raster's own docs for FaceSet loading; pillowcase only consumes views.
