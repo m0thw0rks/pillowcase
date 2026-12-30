@@ -396,7 +396,7 @@ test "blend_image identity invariants + truncate-rounding" {
     put_pixel(mut spx, 1, 0, 0, 0x7f7f7fff)
     let out = blend_image(dst, src, BlendMode.Screen)
     // screen(128,127) = 255 - ((127)*(128))/255 = 255 - 16128/255 = 255 - 63 = 192
-    assert pixel_of(out, 0, 0) == 0xc0c0c0c8
+    assert pixel_of(out, 0, 0) == 0xc0c0c0ff // alpha blended too: screen(200,255)=255
     // identity: screen with black = identity (of values 4,9,16)
     let dst2 = new_image(1, 1)
     let p2 = dst2.pixels.slice_mut(0, dst2.pixels.len())

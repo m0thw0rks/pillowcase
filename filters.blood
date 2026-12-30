@@ -607,9 +607,8 @@ pub fn paste_with_mode(mut dst_px: [u8], w: u32, h: u32, src: view image.Image, 
 /// Pillow `ImageChops.blend` is a straight arithmetic blend; the mode family
 /// here is the documented modes-only variant. Dimensions: clamp both inputs
 /// to the **minimum** width and height (both grids aligned at (0,0)); pixels
-/// beyond the clip boundary are ignored. Alpha: the result's alpha is the
-/// **dst** alpha at each overlapping cell (a colour op, not an opacity op) —
-/// same rule as `paste_with_mode`.
+/// beyond the clip boundary are ignored. All four bands (R,G,B,A) blend per
+/// the mode rule — same as Pillow `ImageChops` (multiply/screen/...).
 pub fn blend_image(dst: view image.Image, src: view image.Image, mode: BlendMode) -> image.Image {
     let w = if dst.w < src.w { dst.w } else { src.w }
     let h = if dst.h < src.h { dst.h } else { src.h }
@@ -623,7 +622,7 @@ pub fn blend_image(dst: view image.Image, src: view image.Image, mode: BlendMode
             let d = pixel_of(dst, x, y)
             let s = pixel_of(src, x, y)
             let rgb = blend_rgb(d & 0xffffff00, s & 0xffffff00, mode)
-            let alpha = d & 255
+            let alpha = blend_channel(d & 255, s & 255, mode)
             put_pixel(mut opx, w, x, y, (rgb & 0xffffff00) | alpha)
             x = x + 1
         }
