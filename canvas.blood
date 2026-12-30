@@ -164,7 +164,7 @@ pub fn rotate180(source: view image.Image) -> image.Image {
 }
 
 /// Clockwise 270-degree rotation — exact buffer move, same family as rotate90.
-/// Pillow `transpose ROTATE_270`: dst[x, y] = src[w-1-y, x]; dims swap.
+/// Pillow `transpose ROTATE_270`: dst[x, y] = src[y, h-1-x]; dims swap.
 pub fn rotate270(source: view image.Image) -> image.Image {
     let dst = new_image(source.h, source.w)
     let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
@@ -172,7 +172,7 @@ pub fn rotate270(source: view image.Image) -> image.Image {
     while y < source.h {
         let x: u32 = 0
         while x < source.w {
-            put_pixel(mut dst_px, source.h, y, source.w - 1 - x, pixel_of(source, x, y))
+            put_pixel(mut dst_px, source.h, source.h - 1 - y, x, pixel_of(source, x, y))
             x = x + 1
         }
         y = y + 1

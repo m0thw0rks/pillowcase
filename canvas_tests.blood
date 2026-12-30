@@ -302,15 +302,16 @@ test "rotate270 exact 5x3 swaps dims + per-pixel permutation" {
     }
     let r = rotate270(src)
     assert r.w == 3 && r.h == 5
-    assert pixel_of(r, 0, 0) == 0x040000ff // src(4,0) id 4
-    assert pixel_of(r, 0, 4) == 0x000000ff // src(0,0) id 0
-    assert pixel_of(r, 2, 0) == 0x0e0000ff // src(4,2) id 14
-    let triple = rotate90(rotate90(rotate90(src)))
+    assert pixel_of(r, 0, 0) == 0x0a0000ff // src(0,2) id 10
+    assert pixel_of(r, 0, 4) == 0x0e0000ff // src(4,2) id 14
+    assert pixel_of(r, 2, 0) == 0x000000ff // src(0,0) id 0
+    // Pillow ROTATE_270 == CW 90: same per-pixel permutation as rotate90.
+    let r90 = rotate90(src)
     let dx: u32 = 0
     while dx < 3 {
         let dy: u32 = 0
         while dy < 5 {
-            assert pixel_of(r, dx, dy) == pixel_of(triple, dx, dy)
+            assert pixel_of(r, dx, dy) == pixel_of(r90, dx, dy)
             dy = dy + 1
         }
         dx = dx + 1
