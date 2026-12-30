@@ -75,7 +75,11 @@ Full API reference, port notes, and the Layout Composer editor live in the
 [GitHub wiki](https://github.com/m0thw0rks/pillowcase/wiki)
 (same files also ship in-repo under [`docs/wiki/`](docs/wiki/Home.md)).
 
-An interactive canvas editor prototype lives in [`editor/`](editor/) (HTML/JS, work in progress).
+An interactive canvas editor — the **Pillowcase Layout Composer** — lives in [`editor/`](editor/)
+(HTML/JS, work in progress): drag image and text layers into place, then export Blood source or a
+layout JSON.
+
+<img src="docs/assets/editor.png" alt="Pillowcase Layout Composer: layer list on the left, composed profile-card mockup on the canvas" width="660">
 
 ## Status
 
