@@ -145,6 +145,12 @@ pillowcase.draw_text(mut px, 800, 600, mut cache, fs.view(), 0, 100, 140, "SPLAT
 
 ## draw_text_anchored / anchor_pen
 
+Nine 2-character Pillow anchors are supported: `la`/`lm`/`ls` (left, top/middle/baseline),
+`ma`/`mm`/`ms` (middle), `ra`/`rm`/`rs` (right). The default identity is `ls`
+(baseline, left) — unknown anchors fall back to the same baseline-left result,
+so `anchor_pen` with `ls` (or any unrecognized anchor) is identical to
+`draw_text` at the same `(x, y)`.
+
 `draw_text` pins the pen to a baseline origin; `draw_text_anchored`
 positions the line instead. It delegates to `anchor_pen`, which returns the
 (`pen_x`, `baseline`) that makes the line sit at the anchor point — handy
