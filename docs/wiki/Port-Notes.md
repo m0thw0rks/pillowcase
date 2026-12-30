@@ -60,3 +60,9 @@ freeze for a minor version at a time.
 ## Whole-image parametrize op (4.2)
 
 - **`blend_image`** — one parametrize op fn (mode enum) mirroring ResizeMethod's shape. Per-channel colour op (same per-pixel op as `paste_with_mode`). Dimensions: clamped to **minimum** of the two grids (aligned at (0,0), out-of-bounds ignored). Alpha: the result's alpha is the **dst** alpha at each overlapping cell (a colour op, not an opacity op — same rule as paste_with_mode).
+
+## Rounded-rect outline + width (5.1)
+
+- **`rounded_rectangle_outline`** — ring of thickness `t`: inside the full outer rounded rect AND **outside** the inner rounded rect (inset `t` from every edge, radius clamped to `min(r, min(rw,rh)/2)` then reduced by `t`). `t == 0` or empty box returns the untouched buffer. This is **not** Pillow's exact stroke-of-edges-plus-quarter-disc-arcs method (Pillow crops an arc of thickness `t` at each corner center; we use our integer-disc family). Consequence: corner-band pixels land on different cells for some radius/thickness combos — we are **not** claiming pixel-parity with Pillow here.
+- Radius=0 output (`t=1`) is byte-identical to `rect_stroke` (same `1-cell ring along edges`).
+- The inner corner radius is clamped (`max(r - t, 0)`); when `t > r` the inner box is effectively square (`radius 0`) rather than wrapping negative.

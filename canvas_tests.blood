@@ -316,3 +316,71 @@ test "rotate270 exact 5x3 swaps dims + per-pixel permutation" {
         dx = dx + 1
     }
 }
+
+test "rounded_rectangle_outline radius 0 == rect_stroke(1)" {
+    // identical geometry: shadow fill 0
+    let a = new_image(5, 5)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    rounded_rectangle_outline(mut ap, 5, 5, 1, 1, 3, 3, 0, 0xffffff00, 1)
+    let b = new_image(5, 5)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    rect_stroke(mut bp, 5, 5, 1, 1, 3, 3, 0xffffff00, 1)
+    let y: u32 = 0
+    while y < 5 {
+        let x: u32 = 0
+        while x < 5 {
+            assert pixel_of(a, x, y) == pixel_of(b, x, y)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    // t == 0 is the identity (buffer unchanged)
+    let c = new_image(1, 1)
+    let cp = c.pixels.slice_mut(0, c.pixels.len())
+    put_pixel(mut cp, 1, 0, 0, 0x12345678)
+    rounded_rectangle_outline(mut cp, 1, 1, 0, 0, 1, 1, 0, 0x000000ff, 0)
+    assert pixel_of(c, 0, 0) == 0x12345678
+}
+
+test "rounded_rectangle_outline hand-computed ring (r=2, 7x7, t=1)" {
+    // full box 7x7 (1,1): 37 px; inner box 5x5 at (2,2) r=1: 19 px; ring = 18
+    let a = new_image(9, 9)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    rounded_rectangle_outline(mut ap, 9, 9, 1, 1, 7, 7, 2, 0xffffffff, 1)
+    // corner band: exact cells filled / empty
+    assert pixel_of(a, 1, 1) == 0x00000000      // corner band outside radius: empty
+    assert pixel_of(a, 7, 7) == 0x00000000      // corner band outside radius: empty
+    assert pixel_of(a, 4, 1) == 0xffffffff      // top edge, middle band
+    assert pixel_of(a, 4, 7) == 0xffffffff      // bottom edge, middle band
+    assert pixel_of(a, 1, 4) == 0xffffffff      // left edge, middle band
+    assert pixel_of(a, 7, 4) == 0xffffffff      // right edge, middle band
+    assert pixel_of(a, 3, 3) == 0x00000000      // inner box: empty
+    assert pixel_of(a, 1, 4) != 0x00000000      // filled
+    // corner cells: outside both bands
+    assert pixel_of(a, 0, 0) == 0x00000000
+    // center of ring band at corner: diagonal cell
+    assert pixel_of(a, 2, 2) == 0xffffffff      // ring (2,2): outside inner-box band, inside outer disc
+    let count: u32 = 0
+    let y: u32 = 0
+    while y < 9 {
+        let x: u32 = 0
+        while x < 9 {
+            if pixel_of(a, x, y) != 0x00000000 { count = count + 1 }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    assert count == 16
+}
+
+test "rounded_rectangle_outline thickness clips to radius" {
+    // radius 1 with t=2 -> inner radius 0, inner box 3x3 (2x2 inset)
+    let a = new_image(9, 9)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    rounded_rectangle_outline(mut ap, 9, 9, 2, 2, 5, 5, 1, 0xffffffff, 2)
+    // outer box 5x5 at (2,2), inner box 3x3 at (4,4) r=0 (inner radius 0)
+    // ring pixels where inside_outer && !inside_inner
+    assert pixel_of(a, 2, 2) == 0x00000000     // corner band outside radius: empty
+    assert pixel_of(a, 4, 4) == 0x00000000     // inner box
+    assert pixel_of(a, 2, 4) == 0xffffffff     // left edge ring (y=4 is in 2..5... y=4 within [2,7): vband y in [3, 5): yes in vband, not inner (y=4 in inner [4,7)? y=4 >= 4 but < 4+3=7 yes; x=2: x in [2,7) yes but x < inner_x=4 -> outside inner -> ring)
+}

@@ -325,6 +325,77 @@ pub fn rounded_rectangle(mut px: [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, 
     }
 }
 
+/// Rounded-rect outline: a ring of thickness `t`.
+///
+/// Full rounded rect minus inner rounded rect (both inset `t` from the outer
+/// edge). Identity input: `t == 0` (or `rw == 0 || rh == 0`) returns the
+/// untouched buffer.
+///
+/// The ring convention is max(min, t): when the thickness exceeds the radius,
+/// the inner radius is 0 (corner region stays solid — an over-printed corner
+/// instead of a negative radius).
+pub fn rounded_rectangle_outline(mut px: [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, rh: u32, radius: u32, color: u32, t: u32) {
+    if t == 0 || rw == 0 || rh == 0 || x >= w || y >= h { return }
+    let cap = if rw < rh { rw / 2 } else { rh / 2 }
+    let rad = if radius > cap { cap } else { radius }
+    let inner_rw = if rw >= 2 * t { rw - 2 * t } else { 0 }
+    let inner_rh = if rh >= 2 * t { rh - 2 * t } else { 0 }
+    let inner_radius = if rad >= t { rad - t } else { 0 }
+    let inner_x = x + t
+    let inner_y = y + t
+    let xe = if x + rw > w { w } else { x + rw }
+    let ye = if y + rh > h { h } else { y + rh }
+    let r2v_outer = rad.to_i64() * 2 - 1
+    let r2sq = r2v_outer * r2v_outer
+    let cx2_l = (x.to_i64() + rad.to_i64()) * 2 - 1
+    let cx2_r = (x.to_i64() + rw.to_i64() - rad.to_i64()) * 2 - 1
+    let cy2_t = (y.to_i64() + rad.to_i64()) * 2 - 1
+    let cy2_b = (y.to_i64() + rh.to_i64() - rad.to_i64()) * 2 - 1
+    let r2v_inner = inner_radius.to_i64() * 2 - 1
+    let r2sq_inner = r2v_inner * r2v_inner
+    let cx2_il = (inner_x.to_i64() + inner_radius.to_i64()) * 2 - 1
+    let cx2_ir = (inner_x.to_i64() + inner_rw.to_i64() - inner_radius.to_i64()) * 2 - 1
+    let cy2_it = (inner_y.to_i64() + inner_radius.to_i64()) * 2 - 1
+    let cy2_ib = (inner_y.to_i64() + inner_rh.to_i64() - inner_radius.to_i64()) * 2 - 1
+    let yy = y
+    while yy < ye {
+        let outer_in_vband = yy >= y + rad && yy < y + rh - rad
+        let xx = x
+        while xx < xe {
+            let outer_in_hband = xx >= x + rad && xx < x + rw - rad
+            let inside_outer = if outer_in_hband || outer_in_vband {
+                true
+            } else {
+                let ccx2 = if xx < x + rad { cx2_l } else { cx2_r }
+                let ccy2 = if yy < y + rad { cy2_t } else { cy2_b }
+                let dx2 = xx.to_i64() * 2 - ccx2
+                let dy2 = yy.to_i64() * 2 - ccy2
+                dx2 * dx2 + dy2 * dy2 <= r2sq
+            }
+            let inside_inner = if inner_rw == 0 || inner_rh == 0 {
+                false
+            } else if xx < inner_x || xx >= inner_x + inner_rw || yy < inner_y || yy >= inner_y + inner_rh {
+                false
+            } else {
+                let inner_in_hband = xx >= inner_x + inner_radius && xx < inner_x + inner_rw - inner_radius
+                let inner_in_vband = yy >= inner_y + inner_radius && yy < inner_y + inner_rh - inner_radius
+                if inner_in_hband || inner_in_vband {
+                    true
+                } else {
+                    let ccx2 = if xx < inner_x + inner_radius { cx2_il } else { cx2_ir }
+                    let ccy2 = if yy < inner_y + inner_radius { cy2_it } else { cy2_ib }
+                    let dx2 = xx.to_i64() * 2 - ccx2
+                    let dy2 = yy.to_i64() * 2 - ccy2
+                    dx2 * dx2 + dy2 * dy2 <= r2sq_inner
+                }
+            }
+            if inside_outer && !inside_inner { put_pixel(mut px, w, xx, yy, color) }
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+}
+
 /// Pillow Image.tobytes() for RGBA8 (gap-doc ask 9, codec-free lane):
 /// row-major R,G,B,A bytes, w*h*4 total. Codecs (PNG/JPEG) and file io stay
 /// in the port repo by design; this gives callers the raw interchange form
