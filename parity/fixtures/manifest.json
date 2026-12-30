@@ -108,6 +108,62 @@
       "w": 40,
       "h": 40,
       "sha256": "5411624a6fc261e4d95dac0c6c32f992809a485777742b12057838a1475d2b21"
+    },
+    {
+      "name": "rotate180",
+      "file": "rotate180.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "7faa134f06aca5c749a31c1e0b70342188969dff4c5445858778df45d6241aa9"
+    },
+    {
+      "name": "rotate270",
+      "file": "rotate270.png",
+      "format": "PNG",
+      "w": 16,
+      "h": 24,
+      "sha256": "61ea2c874f307dc6b74495c88f1d7fab9759cf52a56afa97782878b4fffc3de9"
+    },
+    {
+      "name": "paste_mode_multiply",
+      "file": "paste_mode_multiply.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "b66a7cc3b1476e0be0d8da949e99061d30e4218577752726b0538d1cdd742570"
+    },
+    {
+      "name": "blend_multiply",
+      "file": "blend_multiply.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "c7b40584b9243e15f551c33f5d81a8216d2d928871250224674f175aaa8d000a"
+    },
+    {
+      "name": "blend_screen",
+      "file": "blend_screen.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "309b50c90d14ca77ffe5cfe7e30d8d6dc9e719077f2e733870d35ce07f44fba1"
+    },
+    {
+      "name": "rr_outline",
+      "file": "rr_outline.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "fa750349e67502fb57c5f6b1044c3204abd8255a1379d7a3fd55ab276fddeb15"
+    },
+    {
+      "name": "rr_corners",
+      "file": "rr_corners.png",
+      "format": "PNG",
+      "w": 24,
+      "h": 16,
+      "sha256": "e0dcf22c785261ec9ed45a70d5ff54156106765ff28176c0e4093af86e90a9df"
     }
   ]
 }

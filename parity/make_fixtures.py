@@ -76,12 +76,65 @@ def _pipeline(src, ov):
     return p
 
 
+
+
+def make_partner():
+    """Second deterministic opaque image for whole-image blend cases."""
+    img = Image.new("RGBA", (SRC_W, SRC_H))
+    px = img.load()
+    for y in range(SRC_H):
+        for x in range(SRC_W):
+            px[x, y] = ((x * 7) % 256, (y * 13) % 256, ((x + y) * 3) % 256, 255)
+    return img
+
+
+def _paste_mode_multiply(src, ov):
+    """Per-channel multiply at the overlay rect (RGB only, dst alpha kept)."""
+    from PIL import ImageChops
+    out = src.copy()
+    sp = ov.load()
+    op = out.load()
+    for y in range(ov.height):
+        for x in range(ov.width):
+            d = op[x + 3, y + 2]
+            s = sp[x, y]
+            op[x + 3, y + 2] = ((d[0] * s[0]) // 255, (d[1] * s[1]) // 255,
+                                (d[2] * s[2]) // 255, d[3])
+    return out
+
+
+def _blend_image(src, partner, mode):
+    """whole-image per-channel blend, opaque inputs, dst alpha kept."""
+    from PIL import ImageChops
+    if mode == "multiply":
+        return ImageChops.multiply(src, partner)
+    return ImageChops.screen(src, partner)
+
+
+def _rr_outline(src):
+    from PIL import ImageDraw
+    out = src.copy()
+    d = ImageDraw.Draw(out)
+    d.rounded_rectangle((3, 2, 20, 13), radius=3, outline=(255, 255, 255, 255), width=2)
+    return out
+
+
+def _rr_corners(src):
+    from PIL import ImageDraw
+    out = src.copy()
+    d = ImageDraw.Draw(out)
+    d.rounded_rectangle((3, 2, 20, 13), radius=3, fill=(255, 255, 255, 255),
+                        corners=(True, False, True, True))
+    return out
+
 def write_inputs():
     """Write the shared inputs the Blood runner opens (`open` op)."""
     src = make_source()
     ov = make_overlay()
     src.save(os.path.join(FIXTURES, "source.png"), format="PNG")
     ov.save(os.path.join(FIXTURES, "overlay.png"), format="PNG")
+    partner = make_partner()
+    partner.save(os.path.join(FIXTURES, "partner.png"), format="PNG")
     return src, ov
 
 
@@ -102,6 +155,13 @@ def build_cases():
         ("paste_alpha", "png", _paste_mask(src, ov)),
         ("save_jpeg", "jpg", src.convert("RGB")),
         ("pipeline", "png", _pipeline(src, ov)),
+        ("rotate180", "png", src.transpose(Image.ROTATE_180)),
+        ("rotate270", "png", src.transpose(Image.ROTATE_270)),
+        ("paste_mode_multiply", "png", _paste_mode_multiply(src, ov)),
+        ("blend_multiply", "png", _blend_image(src, make_partner(), "multiply")),
+        ("blend_screen", "png", _blend_image(src, make_partner(), "screen")),
+        ("rr_outline", "png", _rr_outline(src)),
+        ("rr_corners", "png", _rr_corners(src)),
     ]
 
 

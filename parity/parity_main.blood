@@ -222,6 +222,36 @@ fn run(fixtures: str, out: str) -> u32 needs { std.sys.Fs, std.sys.Stdio } fails
     paste_clear(mut p4_px, p4.w, p4.h, ov, 5, 4)
     failures = failures + check(fixtures, out, "pipeline", p4)?
 
+    // rotate180 / rotate270 (exact transposes)
+    let r180 = rotate180(src)
+    failures = failures + check(fixtures, out, "rotate180", r180)?
+    let r270 = rotate270(src)
+    failures = failures + check(fixtures, out, "rotate270", r270)?
+
+    // paste_with_mode (multiply, RGB op, dst alpha kept)
+    let pm = copy(src)
+    let pm_px = pm.pixels.slice_mut(0, pm.pixels.len())
+    paste_with_mode(mut pm_px, src.w, src.h, ov, 3, 2, BlendMode.Multiply)
+    failures = failures + check(fixtures, out, "paste_mode_multiply", pm)?
+
+    // blend_image (whole-image, dst alpha kept)
+    let partner = load_png("${fixtures}/partner.png")?
+    let bm = blend_image(src, partner, BlendMode.Multiply)
+    failures = failures + check(fixtures, out, "blend_multiply", bm)?
+    let bs = blend_image(src, partner, BlendMode.Screen)
+    failures = failures + check(fixtures, out, "blend_screen", bs)?
+
+    // rounded_rectangle_outline / corners (integer band vs Pillow arc stroker —
+    // documented tolerance, not a parity claim)
+    let ro = copy(src)
+    let ro_px = ro.pixels.slice_mut(0, ro.pixels.len())
+    rounded_rectangle_outline(mut ro_px, src.w, src.h, 3, 2, 17, 11, 3, 0xffffffff, 2)
+    failures = failures + check(fixtures, out, "rr_outline", ro)?
+    let rc = copy(src)
+    let rc_px = rc.pixels.slice_mut(0, rc.pixels.len())
+    rounded_rectangle_corners(mut rc_px, src.w, src.h, 3, 2, 17, 11, 3, 0x0d, 0xffffffff)
+    failures = failures + check(fixtures, out, "rr_corners", rc)?
+
     // save_jpeg: encode the RGB source as JPEG, compare decoded bytes.
     let rgb = new_image(src.w, src.h)
     let rgb_px = rgb.pixels.slice_mut(0, rgb.pixels.len())

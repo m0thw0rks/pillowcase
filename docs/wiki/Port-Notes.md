@@ -70,3 +70,36 @@ freeze for a minor version at a time.
 ## Selective-corner flags (5.2)
 
 - **`rounded_rectangle_corners`** — `corners` is an integer bitmask (bit0 TL, bit1 TR, bit2 BR, bit3 BL). Disabled corners render square (Pillow 8.2+ semantics). Hand-computed: all-flags == `rounded_rectangle` byte-compare; the 16 flag combos are exercised via count/off asserts and the 4 single-corner-off cases get pixel asserts.
+
+## Parity — ops landed tonight (golden/comparator harness)
+
+`parity/make_fixtures.py` regenerates all PNGs; `parity/parity_main.blood`
+byte-compares the Blood-side output against them. Results:
+
+- **rotate180** — exact (0/384 px differ; Pillow `transpose ROTATE_180`).
+- **rotate270** — DIFFERS (384/384 px). Blood's `rotate270` mapping is the
+  **transpose of Pillow's `transpose ROTATE_270`**: Blood does
+  `dst[y_src, w-1-x_src] = src[x_src, y_src]` (equivalently Pillow
+  `ROTATE_90`: `dst[c, r] = src[w-1-r, c]`). Pillow's `ROTATE_270` is the
+  other quarter-turn (`dst[c, r] = src[r, h-1-c]`). Same dims, same family,
+  different per-pixel permutation — a real mapping difference, not a pixel-error.
+- **paste_with_mode (Multiply)** — exact (0/384 px differ).
+  Pillow reference: per-channel `(dst_c * src_c) // 255` on the RGB bands only.
+- **blend_image (Multiply)** — exact (0/384 px differ).
+- **blend_image (Screen)** — DIFFERS (306/384 px, all alpha-channel).
+  The RGB bands match Pillow `ImageChops.screen` exactly (`255 - ((255-a)*(255-b))/255`),
+  but Pillow keeps the screened alpha (`255 - ((255-d_a)*(255-s_a))/255`) while
+  we keep the **dst** alpha (a colour op, not an opacity op). Alpha is zero
+  exactly on the pixels where Pillow screens the diagonal dip (306 of 384).
+- **rounded_rectangle_outline** — DIFFERS (62/384 px). Pillow draws a
+  stroke of thickness `t` along edges + quarter-disc arcs at each corner; we
+  use the integer-disc family (same family as `rounded_rectangle`). Corner-band
+  cells land on different cells; no pixel-parity claim.
+- **rounded_rectangle_corners** — DIFFERS (35/384 px). Same integer-disc vs
+  arc-stroke family difference as `rounded_rectangle_outline`. Corner-flip
+  semantics (bit order, square-vs-disc corner) match Pillow 8.2+; only the arc
+  geometry differs.
+
+**Tolerances** — rotate180/270 and the blend cases (multiply) are byte-exact;
+Screen is byte-exact on RGB with a documented alpha rule; outline/corners are
+documented tolerance cases and are expected to differ.
