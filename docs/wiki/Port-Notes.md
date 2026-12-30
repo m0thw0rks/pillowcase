@@ -59,11 +59,11 @@ freeze for a minor version at a time.
 
 ## Whole-image parametrize op (4.2)
 
-- **`blend_image`** — one parametrize op fn (mode enum) mirroring ResizeMethod's shape. Per-channel colour op (same per-pixel op as `paste_with_mode`). Dimensions: clamped to **minimum** of the two grids (aligned at (0,0), out-of-bounds ignored). Alpha: the result's alpha is the **dst** alpha at each overlapping cell (a colour op, not an opacity op — same rule as paste_with_mode).
+- **`blend_image`** — one parametrize op fn (mode enum) mirroring ResizeMethod's shape. Per-channel colour op (same per-pixel op as `paste_with_mode`). Dimensions: clamped to **minimum** of the two grids (aligned at (0,0), out-of-bounds ignored). All four bands (R,G,B,A) blend per the mode rule — same as Pillow `ImageChops` (multiply/screen/...).
 
 ## Rounded-rect outline + width (5.1)
 
-- **`rounded_rectangle_outline`** — ring of thickness `t`: inside the full outer rounded rect AND **outside** the inner rounded rect (inset `t` from every edge, radius clamped to `min(r, min(rw,rh)/2)` then reduced by `t`). `t == 0` or empty box returns the untouched buffer. This is **not** Pillow's exact stroke-of-edges-plus-quarter-disc-arcs method (Pillow crops an arc of thickness `t` at each corner center; we use our integer-disc family). Consequence: corner-band pixels land on different cells for some radius/thickness combos — we are **not** claiming pixel-parity with Pillow here.
+- **`rounded_rectangle_outline`** — ring of thickness `t`: inside the full outer rounded rect AND **outside** the inner rounded rect (inset `t` from every edge, radius clamped to `min(r, min(rw,rh)/2)` then reduced by `t`). `t == 0` or empty box returns the untouched buffer. This is **not** Pillow's exact stroke-of-edges-plus-quarter-disc-arcs method (Pillow fills the band of width `t` along edges + 4 quarter-disc arcs in pieslice boxes `(x,y,x+d,y+d)` with `d = min(rw,rh,2r)`; we use our integer-disc family). Consequence: corner-band pixels land on different cells for some radius/thickness combos — plus the inner rect sits one cell tighter in both dims vs Pillow's inset-by-`(r+1)` straight bands — we are **not** claiming pixel-parity with Pillow here.
 - Radius=0 output (`t=1`) is byte-identical to `rect_stroke` (same `1-cell ring along edges`).
 - The inner corner radius is clamped (`max(r - t, 0)`); when `t > r` the inner box is effectively square (`radius 0`) rather than wrapping negative.
 
@@ -77,29 +77,36 @@ freeze for a minor version at a time.
 byte-compares the Blood-side output against them. Results:
 
 - **rotate180** — exact (0/384 px differ; Pillow `transpose ROTATE_180`).
-- **rotate270** — DIFFERS (384/384 px). Blood's `rotate270` mapping is the
-  **transpose of Pillow's `transpose ROTATE_270`**: Blood does
-  `dst[y_src, w-1-x_src] = src[x_src, y_src]` (equivalently Pillow
-  `ROTATE_90`: `dst[c, r] = src[w-1-r, c]`). Pillow's `ROTATE_270` is the
-  other quarter-turn (`dst[c, r] = src[r, h-1-c]`). Same dims, same family,
-  different per-pixel permutation — a real mapping difference, not a pixel-error.
+- **rotate270** — exact (0/384 px differ, Pillow `transpose ROTATE_270`).
+  Mapping is `dst[h-1-y, x] = src[x, y]` (dims swap): the corner pixels
+  verify as `src(0,0) -> dst(1,0)`, `src(0,1) -> dst(0,0)`, `src(3,1) -> dst(0,3)`.
+  (Previously Blood used `dst[y, w-1-x] = src[x, y]`, which was the same
+  permutation as Pillow's `ROTATE_90`, not `ROTATE_270`.)
 - **paste_with_mode (Multiply)** — exact (0/384 px differ).
   Pillow reference: per-channel `(dst_c * src_c) // 255` on the RGB bands only.
 - **blend_image (Multiply)** — exact (0/384 px differ).
-- **blend_image (Screen)** — DIFFERS (306/384 px, all alpha-channel).
-  The RGB bands match Pillow `ImageChops.screen` exactly (`255 - ((255-a)*(255-b))/255`),
-  but Pillow keeps the screened alpha (`255 - ((255-d_a)*(255-s_a))/255`) while
-  we keep the **dst** alpha (a colour op, not an opacity op). Alpha is zero
-  exactly on the pixels where Pillow screens the diagonal dip (306 of 384).
-- **rounded_rectangle_outline** — DIFFERS (62/384 px). Pillow draws a
-  stroke of thickness `t` along edges + quarter-disc arcs at each corner; we
-  use the integer-disc family (same family as `rounded_rectangle`). Corner-band
-  cells land on different cells; no pixel-parity claim.
-- **rounded_rectangle_corners** — DIFFERS (35/384 px). Same integer-disc vs
-  arc-stroke family difference as `rounded_rectangle_outline`. Corner-flip
-  semantics (bit order, square-vs-disc corner) match Pillow 8.2+; only the arc
-  geometry differs.
+- **blend_image (Screen)** — exact (0/384 px differ, Pillow `ImageChops.screen`).
+  All four bands (R,G,B,A) blend per the mode rule (`255 - ((255-a)*(255-b))/255`),
+  same as Pillow `ImageChops`. (Previously the alpha band was dst-kept; that
+  documented divergence is now resolved.)
+- **rounded_rectangle_outline** — DIFFERS (62/384 px, max 255, mean ~19.9/1000).
+  Pillow (`ImageDraw.rounded_rectangle`) renders the outline as the union of 4
+  straight bands (inset by `r+1` from the corners) plus 4 corner arcs drawn
+  in pieslice boxes `(x, y, x+d, y+d)` covering the full 90° arc with thickness
+  `t` (width = `t`, `width != 0`). We render the ring as the boolean difference
+  of an outer rounded rect (integer-disc corners in doubled-pixel-center space)
+  and an inner rounded rect inset by `t`. The two conventions differ: Pillow's
+  corner arcs use quarter-disc pieslices at box-centers rather than our
+  integer-disc corner test, so corner-band cells land on different cells.
+  Concrete example (17x11, r=3, t=2, `(3,2)-(19,12)`): Pillow draws straight
+  bands at `x in [7,16]` and `y in [2,3]` (top/bottom) and `y in [6,9]` at
+  `x in [3,4]` (left/right) plus 4 arcs; our ring's inner edge sits 1 cell
+  tighter in both dims, so cells under the inner rect edge (e.g. bottom-left
+  corner and right column inner edge) differ. No pixel-parity claim; this is a
+  documented tolerance, not a blocker.
+- **rounded_rectangle_corners** — DIFFERS (35/384 px, max 255, mean ~11.2/1000).
+  Same integer-disc vs arc-stroke family difference as `rounded_rectangle_outline`.
+  Corner-flip semantics (bit order, square-vs-disc corner) match Pillow 8.2+; only
+  the arc geometry differs.
 
-**Tolerances** — rotate180/270 and the blend cases (multiply) are byte-exact;
-Screen is byte-exact on RGB with a documented alpha rule; outline/corners are
-documented tolerance cases and are expected to differ.
+**Tolerances** — rotate180/270 and all blend cases (multiply, screen) are byte-exact; outline/corners are documented tolerance cases and are expected to differ.
