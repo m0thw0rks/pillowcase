@@ -162,6 +162,7 @@ document.getElementById("fileInput").addEventListener("change", e => {
       state.counters.img++;
       const layer = { type: "image", id: "img_" + state.counters.img, src: r.result,
                       x: 20, y: 20, w: img.naturalWidth, h: img.naturalHeight };
+      layer.path = f.name;
       state.layers.push(layer);
       state.selectedId = layer.id;
       render();
@@ -184,6 +185,27 @@ document.getElementById("btnText").addEventListener("click", () => {
 document.getElementById("canvasW").addEventListener("input", e => { state.canvas.width = parseInt(e.target.value) || 800; render(); });
 document.getElementById("canvasH").addEventListener("input", e => { state.canvas.height = parseInt(e.target.value) || 600; render(); });
 document.getElementById("bgColor").addEventListener("input", e => { state.canvas.bg_color = e.target.value; render(); });
+
+function u32(hex) { // 0xRRGGBBAA -> u32
+  const m = /^0x([0-9a-fA-F]{8})$/.exec(hex);
+  return m ? parseInt(m[1], 16) : 0;
+}
+
+document.getElementById("btnExportJson").addEventListener("click", () => {
+  const c = state.canvas;
+  const out = {
+    canvas: { width: c.width, height: c.height, bg_color: u32(c.bg_color) },
+    layers: state.layers.map(l => l.type === "image"
+      ? { type: "image", path: l.path || l.src, x: l.x, y: l.y, w: l.w, h: l.h }
+      : { type: "text", text: l.text, font: "sans", x: l.x, y: l.y, size_pt: l.size_pt, color: u32(l.color) })
+  };
+  const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "layout.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
 
 document.getElementById("btnExport").addEventListener("click", () => {
   const c = state.canvas;

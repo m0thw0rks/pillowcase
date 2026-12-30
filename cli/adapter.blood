@@ -1,0 +1,80 @@
+/// Editor <-> CLI adapter: normalize the v1 editor's native layout JSON
+/// into the renderer's Layout schema, then render.
+///
+/// Editor native shape (editor/app.js "Export Layout JSON"):
+/// { canvas: { width, height, bg_color: <u32> }, layers: [
+///   { type: "image", path, x, y, w, h },
+///   { type: "text", text, font, x, y, size_pt, color: <u32> } ] }
+/// Normalized to renderer Layout:
+///   canvas.background := bg_color
+///   image layer       := { path, x, y } (native size; editor w/h ignored)
+///   text layer        := { text, font, x, y, size: size_pt, fill: color }
+namespace pillowcase
+
+@derive(std.Json)
+struct EditorCanvas {
+    width: u32,
+    height: u32,
+    bg_color: u32,
+}
+
+@derive(std.Json)
+struct EditorLayer {
+    type: str,
+    path: str,
+    text: str,
+    font: str,
+    x: i32,
+    y: i32,
+    w: Option<i32>,
+    h: Option<i32>,
+    size_pt: Option<f32>,
+    color: u32,
+}
+
+@derive(std.Json)
+struct EditorLayout {
+    canvas: EditorCanvas,
+    layers: Vec<EditorLayer>,
+}
+
+pub fn normalize_editor(move ed: EditorLayout) -> Layout {
+    let canvas = CanvasDef { width: ed.canvas.width, height: ed.canvas.height, background: ed.canvas.bg_color }
+    let layers: Vec<Layer> = []
+    let i: u64 = 0
+    while i < ed.layers.len() {
+        let l = ed.layers[i].clone()
+        if l.type == "image" {
+            let layer = Layer { type: "image", path: l.path, text: "", font: "",
+                                x: l.x, y: l.y, size: .None, fill: .None,
+                                stroke_width: .None, stroke_fill: .None }
+            layers.push(layer)
+        } else if l.type == "text" {
+            let size: Option<f32> = match l.size_pt { None => Option.None, Some(v) => Option.Some(v) }
+            let layer = Layer { type: "text", path: "", text: l.text, font: l.font,
+                                x: l.x, y: l.y, size: size, fill: .Some(l.color),
+                                stroke_width: .None, stroke_fill: .None }
+            layers.push(layer)
+        }
+        i = i + 1
+    }
+    Layout { canvas: canvas, layers: layers }
+}
+
+pub fn render_editor_layout(path: str) -> image.Image needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, image.Error, std.Malformed } {
+    let raw = std.sys.Fs.read_text(path)?
+    let ed = std.json.decode<EditorLayout>(raw)?
+    compose(normalize_editor(ed))?
+}
+
+pub fn render_editor_file(editor_path: str) needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, image.Error, std.Malformed } {
+    let img = render_editor_layout(editor_path)?
+    let n = editor_path.len()
+    let out = if std.text.ends_with(editor_path, ".json") {
+        let stem = editor_path[0..n - 5]
+        "${stem}.png"
+    } else {
+        "${editor_path}.png"
+    }
+    std.sys.Fs.write(out, image.png_encode(img)?)?
+}
