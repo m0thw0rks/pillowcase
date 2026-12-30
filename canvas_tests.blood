@@ -384,3 +384,58 @@ test "rounded_rectangle_outline thickness clips to radius" {
     assert pixel_of(a, 4, 4) == 0x00000000     // inner box
     assert pixel_of(a, 2, 4) == 0xffffffff     // left edge ring (y=4 is in 2..5... y=4 within [2,7): vband y in [3, 5): yes in vband, not inner (y=4 in inner [4,7)? y=4 >= 4 but < 4+3=7 yes; x=2: x in [2,7) yes but x < inner_x=4 -> outside inner -> ring)
 }
+
+test "rounded_rectangle_corners all-flags == rounded_rectangle" {
+    let a = new_image(9, 9)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    rounded_rectangle(mut ap, 9, 9, 1, 1, 7, 7, 2, 0xffffffff)
+    let b = new_image(9, 9)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    rounded_rectangle_corners(mut bp, 9, 9, 1, 1, 7, 7, 2, 0x0f, 0xffffffff)
+    let y: u32 = 0
+    while y < 9 {
+        let x: u32 = 0
+        while x < 9 {
+            assert pixel_of(a, x, y) == pixel_of(b, x, y)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+test "rounded_rectangle_corners single-corner-off pixel asserts" {
+    // TL off (bit 0 = 0): 7x7 r=2 at (1,1); corner band pixel (1,1) should fill
+    let a = new_image(9, 9)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    rounded_rectangle_corners(mut ap, 9, 9, 1, 1, 7, 7, 2, 0x0e, 0xffffffff)
+    assert pixel_of(a, 1, 1) == 0xffffffff   // TL: now square corner
+    assert pixel_of(a, 7, 7) == 0x00000000   // BR: still rounded (outside disc)
+    // TR off: same as TL-off mirrored
+    let b = new_image(9, 9)
+    let bp = b.pixels.slice_mut(0, b.pixels.len())
+    rounded_rectangle_corners(mut bp, 9, 9, 1, 1, 7, 7, 2, 0x0d, 0xffffffff)
+    assert pixel_of(b, 6, 1) == 0xffffffff   // TR square
+    assert pixel_of(b, 1, 1) == 0x00000000   // TL still rounded
+    // BR off
+    let c = new_image(9, 9)
+    let cp = c.pixels.slice_mut(0, c.pixels.len())
+    rounded_rectangle_corners(mut cp, 9, 9, 1, 1, 7, 7, 2, 0x0b, 0xffffffff)
+    assert pixel_of(c, 7, 7) == 0xffffffff   // BR square
+    assert pixel_of(c, 1, 1) == 0x00000000   // TL still rounded
+    // BL off
+    let d = new_image(9, 9)
+    let dp = d.pixels.slice_mut(0, d.pixels.len())
+    rounded_rectangle_corners(mut dp, 9, 9, 1, 1, 7, 7, 2, 0x07, 0xffffffff)
+    assert pixel_of(d, 1, 7) == 0xffffffff   // BL square
+    assert pixel_of(d, 7, 7) == 0x00000000   // BR still rounded
+}
+
+test "rounded_rectangle_corners all-off == fill" {
+    let a = new_image(9, 9)
+    let ap = a.pixels.slice_mut(0, a.pixels.len())
+    rounded_rectangle_corners(mut ap, 9, 9, 1, 1, 7, 7, 2, 0x00, 0xffffffff)
+    // corners disabled entirely -> square corners, still band-clipped edges: same as fill (radius 2 > min/2 would be 3 anyway; band is filled)
+    assert pixel_of(a, 1, 1) == 0xffffffff
+    assert pixel_of(a, 7, 7) == 0xffffffff
+    assert pixel_of(a, 8, 8) == 0x00000000
+}

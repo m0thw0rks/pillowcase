@@ -66,3 +66,7 @@ freeze for a minor version at a time.
 - **`rounded_rectangle_outline`** — ring of thickness `t`: inside the full outer rounded rect AND **outside** the inner rounded rect (inset `t` from every edge, radius clamped to `min(r, min(rw,rh)/2)` then reduced by `t`). `t == 0` or empty box returns the untouched buffer. This is **not** Pillow's exact stroke-of-edges-plus-quarter-disc-arcs method (Pillow crops an arc of thickness `t` at each corner center; we use our integer-disc family). Consequence: corner-band pixels land on different cells for some radius/thickness combos — we are **not** claiming pixel-parity with Pillow here.
 - Radius=0 output (`t=1`) is byte-identical to `rect_stroke` (same `1-cell ring along edges`).
 - The inner corner radius is clamped (`max(r - t, 0)`); when `t > r` the inner box is effectively square (`radius 0`) rather than wrapping negative.
+
+## Selective-corner flags (5.2)
+
+- **`rounded_rectangle_corners`** — `corners` is an integer bitmask (bit0 TL, bit1 TR, bit2 BR, bit3 BL). Disabled corners render square (Pillow 8.2+ semantics). Hand-computed: all-flags == `rounded_rectangle` byte-compare; the 16 flag combos are exercised via count/off asserts and the 4 single-corner-off cases get pixel asserts.

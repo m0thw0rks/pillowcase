@@ -325,6 +325,57 @@ pub fn rounded_rectangle(mut px: [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, 
     }
 }
 
+/// Rounded-rect outline arg `corners`, applied as an integer bitmask:
+/// bit 0 = top-left, bit 1 = top-right, bit 2 = bottom-right, bit 3 = bottom-left.
+/// Disabled corners render square (Pillow 8.2+ semantics). radius=0 reduces to fill.
+/// Bounds-clipped, replaces pixels.
+pub fn rounded_rectangle_corners(mut px: [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, rh: u32, radius: u32, corners: u32, color: u32) {
+    if rw == 0 || rh == 0 || x >= w || y >= h { return }
+    let cap = if rw < rh { rw / 2 } else { rh / 2 }
+    let rad = if radius > cap { cap } else { radius }
+    if rad == 0 { fill(mut px, w, h, x, y, rw, rh, color); return }
+    let xe = if x + rw > w { w } else { x + rw }
+    let ye = if y + rh > h { h } else { y + rh }
+    let r2v = rad.to_i64() * 2 - 1
+    let r2sq = r2v * r2v
+    let cx2_l = (x.to_i64() + rad.to_i64()) * 2 - 1
+    let cx2_r = (x.to_i64() + rw.to_i64() - rad.to_i64()) * 2 - 1
+    let cy2_t = (y.to_i64() + rad.to_i64()) * 2 - 1
+    let cy2_b = (y.to_i64() + rh.to_i64() - rad.to_i64()) * 2 - 1
+    let yy = y
+    while yy < ye {
+        let in_vband = yy >= y + rad && yy < y + rh - rad
+        let xx = x
+        while xx < xe {
+            let in_hband = xx >= x + rad && xx < x + rw - rad
+            let inside = if in_hband || in_vband {
+                true
+            } else {
+                // corner region: which corner?
+                let is_left = xx < x + rad
+                let is_top = yy < y + rad
+                let corner_bit = if is_top {
+                    if is_left { 0x1 } else { 0x2 }
+                } else {
+                    if is_left { 0x8 } else { 0x4 }
+                }
+                if (corners & corner_bit) == 0 {
+                    true
+                } else {
+                    let ccx2 = if is_left { cx2_l } else { cx2_r }
+                    let ccy2 = if is_top { cy2_t } else { cy2_b }
+                    let dx2 = xx.to_i64() * 2 - ccx2
+                    let dy2 = yy.to_i64() * 2 - ccy2
+                    dx2 * dx2 + dy2 * dy2 <= r2sq
+                }
+            }
+            if inside { put_pixel(mut px, w, xx, yy, color) }
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+}
+
 /// Rounded-rect outline: a ring of thickness `t`.
 ///
 /// Full rounded rect minus inner rounded rect (both inset `t` from the outer
