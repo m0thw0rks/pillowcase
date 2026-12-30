@@ -146,6 +146,40 @@ pub fn rotate90(source: view image.Image) -> image.Image {
     dst
 }
 
+/// Clockwise 180-degree rotation — exact buffer move.
+/// Pillow `transpose ROTATE_180`: dst[x, y] = src[w-1-x, h-1-y].
+pub fn rotate180(source: view image.Image) -> image.Image {
+    let dst = new_image(source.w, source.h)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            put_pixel(mut dst_px, source.w, x, y, pixel_of(source, source.w - 1 - x, source.h - 1 - y))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
+
+/// Clockwise 270-degree rotation — exact buffer move, same family as rotate90.
+/// Pillow `transpose ROTATE_270`: dst[x, y] = src[w-1-y, x]; dims swap.
+pub fn rotate270(source: view image.Image) -> image.Image {
+    let dst = new_image(source.h, source.w)
+    let dst_px = dst.pixels.slice_mut(0, dst.pixels.len())
+    let y: u32 = 0
+    while y < source.h {
+        let x: u32 = 0
+        while x < source.w {
+            put_pixel(mut dst_px, source.h, y, source.w - 1 - x, pixel_of(source, x, y))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    dst
+}
+
 /// Source-over (Porter-Duff, Pillow `alpha_composite` semantics) composite of
 /// `src` onto the destination buffer at offset (dx, dy). Negative offsets clip.
 /// Formula: out_a = sa + da*(255-sa)/255; out_rgb = (sr*sa*255 + dr*da*(255-sa)) / (out_a*255),

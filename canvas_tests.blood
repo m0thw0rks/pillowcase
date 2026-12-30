@@ -258,3 +258,61 @@ test "frombytes short input pads zero, long truncates" {
     let cropped = frombytes(move tobytes(full), 1, 1)
     assert pixel_of(cropped, 0, 0) == 0x01020304
 }
+
+test "rotate180 exact 5x3 permutation" {
+    // non-square fixture, row-major ids 0..14; color = id<<24 | 0xff
+    let src = new_image(5, 3)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    let y: u32 = 0
+    while y < 3 {
+        let x: u32 = 0
+        while x < 5 {
+            put_pixel(mut spx, 5, x, y, (y * 5 + x) * 0x01000000 + 0x000000ff)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    let r = rotate180(src)
+    assert r.w == 5 && r.h == 3
+    assert pixel_of(r, 4, 2) == 0x000000ff // src(0,0) id 0 -> opposite corner
+    assert pixel_of(r, 0, 0) == 0x0e0000ff // src(4,2) id 14 -> (0,0)
+    let flip_compose = flip_h(flip_v(src))
+    let dx: u32 = 0
+    while dx < 5 {
+        let dy: u32 = 0
+        while dy < 3 {
+            assert pixel_of(r, dx, dy) == pixel_of(flip_compose, dx, dy)
+            dy = dy + 1
+        }
+        dx = dx + 1
+    }
+}
+
+test "rotate270 exact 5x3 swaps dims + per-pixel permutation" {
+    let src = new_image(5, 3)
+    let spx = src.pixels.slice_mut(0, src.pixels.len())
+    let y: u32 = 0
+    while y < 3 {
+        let x: u32 = 0
+        while x < 5 {
+            put_pixel(mut spx, 5, x, y, (y * 5 + x) * 0x01000000 + 0x000000ff)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    let r = rotate270(src)
+    assert r.w == 3 && r.h == 5
+    assert pixel_of(r, 0, 0) == 0x040000ff // src(4,0) id 4
+    assert pixel_of(r, 0, 4) == 0x000000ff // src(0,0) id 0
+    assert pixel_of(r, 2, 0) == 0x0e0000ff // src(4,2) id 14
+    let triple = rotate90(rotate90(rotate90(src)))
+    let dx: u32 = 0
+    while dx < 3 {
+        let dy: u32 = 0
+        while dy < 5 {
+            assert pixel_of(r, dx, dy) == pixel_of(triple, dx, dy)
+            dy = dy + 1
+        }
+        dx = dx + 1
+    }
+}

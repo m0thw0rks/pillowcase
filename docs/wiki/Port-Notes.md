@@ -9,7 +9,7 @@ Where pillowcase matches Pillow semantics, and where it deliberately differs.
   (integer `+127` rounding), with the fully-opaque copy fast path. Equality
   on opaque→opaque copies is byte-exact.
 - **Resize NEAREST** — exact.
-- **Flip / rotate 90** — exact.
+- **Flip / rotate 90 / rotate 180 / rotate 270** — exact.
 - **Bresenham line, thickness 1** — same pixel set as Pillow's default
   `ImageDraw.line(...)` width-1 call.
 - **Grayscale (v0.1.1)** — Pillow's `L = R*299/1000 + G*587/1000 + B*114/1000`
